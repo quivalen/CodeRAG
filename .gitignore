@@ -27,3 +27,5 @@ node_modules/
 *.tmp
 plan.md
 metadata.npy
+test_env/
+*.npy
