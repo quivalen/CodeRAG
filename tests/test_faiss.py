@@ -1,3 +1,4 @@
+import faiss
 import numpy as np
 
 from coderag.config import EMBEDDING_DIM
@@ -11,7 +12,23 @@ from coderag.index import (
 )
 
 
-def test_faiss_index():
+def _isolate_index(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "coderag.index.FAISS_INDEX_FILE",
+        str(tmp_path / "coderag_index.faiss"),
+        raising=False,
+    )
+    monkeypatch.setattr("coderag.index.metadata", [], raising=False)
+    monkeypatch.setattr(
+        "coderag.index.index",
+        faiss.IndexFlatIP(EMBEDDING_DIM),
+        raising=False,
+    )
+
+
+def test_faiss_index(tmp_path, monkeypatch):
+    _isolate_index(tmp_path, monkeypatch)
     # Clear the index before testing
     clear_index()
 
@@ -34,7 +51,3 @@ def test_faiss_index():
 
     # Inspect metadata
     inspect_metadata(5)
-
-
-if __name__ == "__main__":
-    test_faiss_index()

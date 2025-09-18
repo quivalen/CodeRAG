@@ -3,11 +3,7 @@ from typing import List, Optional
 
 import numpy as np
 from openai import OpenAI
-from tenacity import (
-    retry,
-    stop_after_attempt,
-    wait_exponential,
-)
+from tenacity import retry, stop_after_attempt, wait_exponential
 
 from coderag.config import OPENAI_API_KEY, OPENAI_EMBEDDING_MODEL
 

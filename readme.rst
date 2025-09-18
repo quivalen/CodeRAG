@@ -6,10 +6,10 @@ This POC was nice for it's time. However tools like Cursor and Windsurf are now 
 Project Motivation
 ==================
 
-This project came from a simple idea: what if you could provide an entire codebase to an LLM instead of just small pieces? 
+This project came from a simple idea: what if you could provide an entire codebase to an LLM instead of just small pieces?
 Most coding assistants, like co-pilots, work on a limited scope, but I wanted something that could handle the full context of a project.
 
-By integrating the full codebase with Retrieval-Augmented Generation (RAG), this POC aims to improve the quality and relevance of 
+By integrating the full codebase with Retrieval-Augmented Generation (RAG), this POC aims to improve the quality and relevance of
 code suggestions. The goal is to see how having the complete code available for real-time querying can enhance productivity.
 
 CodeRAG

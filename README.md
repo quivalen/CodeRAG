@@ -2,7 +2,7 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Code Quality](https://github.com/neverdecel/CodeRAG/workflows/Code%20Quality/badge.svg)](https://github.com/neverdecel/CodeRAG/actions)
+[![CI Tests](https://github.com/Neverdecel/CodeRAG/actions/workflows/ci-tests.yml/badge.svg?branch=main)](https://github.com/Neverdecel/CodeRAG/actions/workflows/ci-tests.yml)
 
 > **Note**: This POC was innovative for its time, but modern tools like Cursor and Windsurf now apply this principle directly in IDEs. This remains an excellent educational project for understanding RAG implementation.
 
@@ -14,7 +14,7 @@ CodeRAG combines **Retrieval-Augmented Generation (RAG)** with AI to provide int
 
 Most coding assistants work with limited scope, but CodeRAG provides the full context of your project by:
 - **Real-time indexing** of your entire codebase using FAISS vector search
-- **Semantic code search** powered by OpenAI embeddings  
+- **Semantic code search** powered by OpenAI embeddings
 - **Contextual AI responses** that understand your project structure
 
 ## 🚀 Quick Start
@@ -34,13 +34,16 @@ cd CodeRAG
 python -m venv venv
 source venv/bin/activate  # On Windows: venv\\Scripts\\activate
 
-# Install dependencies
+# Install dependencies (installs the package with dev extras)
 pip install -r requirements.txt
 
 # Configure environment
 cp example.env .env
 # Edit .env with your OpenAI API key and settings
 ```
+
+> The requirements file simply references `-e .[dev]`; feel free to run
+> `pip install -e .[dev]` directly if you prefer editable installs.
 
 ### Configuration
 
@@ -63,6 +66,9 @@ python main.py
 
 # In a separate terminal, start the web interface
 streamlit run app.py
+
+# Query the local index from the terminal (after indexing completes)
+coderag-cli "how is faiss configured?"
 ```
 
 ## 📖 How It Works
@@ -88,7 +94,7 @@ graph LR
 
 ```
 CodeRAG/
-├── 🧠 coderag/           # Core RAG functionality  
+├── 🧠 coderag/           # Core RAG functionality
 │   ├── config.py         # Environment configuration
 │   ├── embeddings.py     # OpenAI embedding generation
 │   ├── index.py          # FAISS vector operations
@@ -103,7 +109,7 @@ CodeRAG/
 ### Key Components
 
 - **🔍 Vector Search**: FAISS-powered similarity search for code retrieval
-- **🎯 Smart Embeddings**: OpenAI embeddings capture semantic code meaning  
+- **🎯 Smart Embeddings**: OpenAI embeddings capture semantic code meaning
 - **📡 Real-time Updates**: Watchdog monitors file changes for live indexing
 - **💬 Conversational UI**: Streamlit interface with chat-like experience
 
@@ -116,7 +122,7 @@ CodeRAG/
 "Show me examples of the embedding generation process"
 ```
 
-### Get Improvements  
+### Get Improvements
 ```
 "How can I optimize the search performance?"
 "What are potential security issues in this code?"
@@ -125,7 +131,7 @@ CodeRAG/
 
 ### Debug Issues
 ```
-"Why might the search return no results?"  
+"Why might the search return no results?"
 "How do I troubleshoot OpenAI connection issues?"
 "What could cause indexing to fail?"
 ```
@@ -138,11 +144,7 @@ CodeRAG/
 # Install pre-commit hooks
 pip install pre-commit
 pre-commit install
-
-# Run formatting and linting
-black .
-flake8 .
-mypy .
+pre-commit run --all-files
 ```
 
 ### Testing
@@ -165,7 +167,7 @@ python scripts/run_monitor.py
 - Verify OpenAI API key is working
 - Ensure your query relates to indexed Python files
 
-**OpenAI API errors**  
+**OpenAI API errors**
 - Verify API key in `.env` file
 - Check API usage limits and billing
 - Ensure model names are correct (gpt-4, text-embedding-ada-002)

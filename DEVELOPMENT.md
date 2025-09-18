@@ -10,6 +10,9 @@ cd CodeRAG
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+
+> The requirements file delegates to `-e .[dev]`, so you can also run
+> `pip install -e .[dev]` directly if you prefer editable installs.
 ```
 
 ### 2. Configure Pre-commit Hooks
@@ -17,11 +20,12 @@ pip install -r requirements.txt
 ```bash
 pip install pre-commit
 pre-commit install
+pre-commit run --all-files
 ```
 
 This will run code quality checks on every commit:
 - **Black**: Code formatting
-- **isort**: Import sorting  
+- **isort**: Import sorting
 - **Flake8**: Linting and style checks
 - **MyPy**: Type checking
 - **Basic hooks**: Trailing whitespace, file endings, etc.
@@ -71,11 +75,11 @@ Use concise docstrings for public functions:
 ```python
 def search_code(query: str, k: int = 5) -> List[Dict[str, Any]]:
     \"\"\"Search the FAISS index using a text query.
-    
+
     Args:
         query: The search query text
         k: Number of results to return
-        
+
     Returns:
         List of search results with metadata
     \"\"\"
@@ -94,18 +98,16 @@ streamlit run app.py
 
 ### Code Quality Checks
 ```bash
-# Format code
+pre-commit run --all-files
+```
+
+If you need to run a specific tool locally:
+
+```bash
 black .
 isort .
-
-# Check linting
 flake8 .
-
-# Type checking
 mypy .
-
-# Run all pre-commit checks
-pre-commit run --all-files
 ```
 
 ## Adding New Features
@@ -172,6 +174,13 @@ print(f"Shape: {result.shape if result is not None else 'None'}")
 - Delete existing index files and rebuild
 - Check file permissions
 - Ensure consistent embedding dimensions
+
+## Routine Maintenance
+
+- **Regenerate the FAISS index** after large code refactors: `python scripts/initialize_index.py`.
+- **Rotate environment secrets** by updating `.env` or your deployment variables, then restarting services.
+- **Refresh dependencies** with `pip install --upgrade -r requirements.txt` and run `pre-commit run --all-files` plus `pytest -q`.
+- **Keep hooks current** using `pre-commit autoupdate` followed by a commit once checks pass.
 
 ## Project Structure
 
