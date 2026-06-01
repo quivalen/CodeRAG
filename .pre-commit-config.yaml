@@ -20,7 +20,6 @@ repos:
     hooks:
       - id: flake8
         additional_dependencies: ["flake8-bugbear==24.4.26"]
-        args: ["--max-line-length=88", "--ignore=E203,W503"]
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v1.11.1
     hooks:

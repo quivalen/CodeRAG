@@ -2,6 +2,13 @@
 __pycache__/
 *.py[cod]
 
+# Build artifacts
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+
 # Ignore virtual environment directories
 .venv/
 env/
@@ -15,6 +22,10 @@ node_modules/
 
 # Ignore FAISS index file
 *.faiss
+*.faiss.kind
+
+# Ignore the CodeRAG store (SQLite db + index live here by default)
+.coderag/
 
 # Ignore Git directory
 .git/
