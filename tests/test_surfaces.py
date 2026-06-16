@@ -149,11 +149,15 @@ def test_http_api_requires_key_when_configured(repo_with_code):
     # Protected endpoints require the key when one is configured.
     assert client.get("/search", params={"q": "x"}).status_code == 401  # no key
     assert (
-        client.get("/search", params={"q": "x"}, headers={"X-API-Key": "nope"}).status_code
+        client.get(
+            "/search", params={"q": "x"}, headers={"X-API-Key": "nope"}
+        ).status_code
         == 401
     )
     assert (
-        client.get("/search", params={"q": "x"}, headers={"X-API-Key": "s3cret"}).status_code
+        client.get(
+            "/search", params={"q": "x"}, headers={"X-API-Key": "s3cret"}
+        ).status_code
         == 200
     )
     assert (
