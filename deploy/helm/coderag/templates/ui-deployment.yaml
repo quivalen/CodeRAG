@@ -10,7 +10,7 @@ spec:
   # The UI bundles the engine and writes its own index — single writer, one replica.
   replicas: 1
   strategy:
-    type: Recreate
+    {{- toYaml .Values.ui.strategy | nindent 4 }}
   selector:
     matchLabels:
       {{- include "coderag.selectorLabels" . | nindent 6 }}

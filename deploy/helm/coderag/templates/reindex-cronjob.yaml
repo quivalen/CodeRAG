@@ -59,11 +59,24 @@ spec:
                     AUTH="Authorization: Bearer ${CODERAG_API_KEY}"
                   fi
                   echo "Reindex (full=$FULL) via $CODERAG_URL ..."
-                  curl -fsS -X POST ${AUTH:+-H "$AUTH"} "$CODERAG_URL/index" \
+                  # -w writes the HTTP status on its own line; --fail-with-body keeps the
+                  # body on 4xx/5xx so we can act on the code instead of just exiting.
+                  code=$(curl -sS -o /dev/stderr -w '%{http_code}' \
+                    -X POST ${AUTH:+-H "$AUTH"} "$CODERAG_URL/index" \
                     -H 'content-type: application/json' \
-                    -d "{\"full\": $FULL}"
+                    -d "{\"full\": $FULL}")
                   echo
-                  echo "Reindex request complete."
+                  # 409 = an index build is already running (e.g. the per-upgrade init
+                  # Job, or an overlapping run). That is a benign no-op for a periodic
+                  # refresh, not a failure — don't fail the Job and trigger backoff retries.
+                  if [ "$code" = "409" ]; then
+                    echo "Reindex skipped: a build is already in progress (HTTP 409)."
+                    exit 0
+                  fi
+                  case "$code" in
+                    2*) echo "Reindex request complete (HTTP $code)." ;;
+                    *)  echo "Reindex failed (HTTP $code)." >&2; exit 1 ;;
+                  esac
               resources:
                 {{- toYaml .Values.index.resources | nindent 16 }}
               volumeMounts:

@@ -180,6 +180,26 @@ server:
 ui:
   enabled: false
   containerPort: 8501
+  # -- Deployment update strategy. Defaults to Recreate: the UI is a single writer on
+  # a ReadWriteOnce volume, so the old pod must release the claim before the new one
+  # binds it. The cost is a brief gap with no Ready pod on every image change — visible
+  # behind an ingress as a 502 / "no available server".
+  #
+  # Switch to a zero-surge RollingUpdate to make image rollouts seamless (new pod goes
+  # Ready before the old one is removed) ONLY when BOTH hold:
+  #   1. the volume tolerates two pods mounting it at once — same-node RWO (e.g. k3s
+  #      local-path, where the surge pod lands on the same node) or a ReadWriteMany
+  #      class — otherwise the surge pod is stuck Pending and the rollout stalls; and
+  #   2. there are no concurrent index writes during the overlap (the UI only writes on
+  #      Reindex, so a read-only / demo-mode UI is safe; a UI actively reindexing is not).
+  # Worst case if (1) is misjudged is a stalled-but-still-up rollout, never an outage.
+  #   strategy:
+  #     type: RollingUpdate
+  #     rollingUpdate:
+  #       maxUnavailable: 0
+  #       maxSurge: 1
+  strategy:
+    type: Recreate
   service:
     type: ClusterIP
     port: 8501

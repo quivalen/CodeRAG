@@ -7,7 +7,7 @@ description: >-
 type: application
 
 # Chart version — bump on every chart change (independent of the app version).
-version: 0.1.1
+version: 0.1.2
 
 # Version of CodeRAG this chart deploys by default. No versioned container images
 # are published yet, so the default image tag is the rolling `:beta` channel; pin
