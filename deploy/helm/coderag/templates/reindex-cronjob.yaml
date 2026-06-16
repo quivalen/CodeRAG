@@ -1,0 +1,63 @@
+{{- if and .Values.server.enabled .Values.index.cronjob.enabled -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "coderag.fullname" . }}-reindex
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: reindex
+spec:
+  schedule: {{ .Values.index.cronjob.schedule | quote }}
+  concurrencyPolicy: {{ .Values.index.cronjob.concurrencyPolicy }}
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.index.cronjob.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            {{- include "coderag.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: reindex
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "coderag.serviceAccountName" . }}
+          automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+          {{- with .Values.image.pullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: reindex
+              image: {{ .Values.index.image | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: CODERAG_URL
+                  value: {{ include "coderag.serverUrl" . | quote }}
+                - name: FULL
+                  value: {{ .Values.index.cronjob.full | quote }}
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  echo "Reindex (full=$FULL) via $CODERAG_URL ..."
+                  curl -fsS -X POST "$CODERAG_URL/index" \
+                    -H 'content-type: application/json' \
+                    -d "{\"full\": $FULL}"
+                  echo
+                  echo "Reindex request complete."
+              resources:
+                {{- toYaml .Values.index.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}

@@ -133,6 +133,30 @@ adds a `-ui` suffix. The container indexes `/workspace` and stores its index in 
 (`CODERAG_WATCHED_DIR` / `CODERAG_STORE_DIR`). For OpenAI embeddings/answers, add
 `-e OPENAI_API_KEY=…`.
 
+## ☸️ Kubernetes (Helm)
+
+For teams who want a shared, always-on deployment, a Helm chart self-hosts the HTTP API
+(and optional UI) with a persistent index, scheduled re-indexing, and hardened defaults
+(non-root, read-only rootfs, single-writer-safe). It runs **standalone with zero config**
+on your cluster's default storage:
+
+```bash
+helm install coderag ./deploy/helm/coderag --namespace coderag --create-namespace
+```
+
+Then point it at your code (a git repo, or a PVC you already have):
+
+```bash
+helm upgrade coderag ./deploy/helm/coderag -n coderag --reuse-values \
+  --set workspace.source=git \
+  --set workspace.git.repository=https://github.com/Neverdecel/CodeRAG.git
+```
+
+It provisions the index volume, clones the repo into the pod, and builds the index
+automatically. Not a Helm user? `helm template … | kubectl apply -f -` works too. See the
+full guide — storage options, private repos, OpenAI/Anthropic keys, ingress, the UI,
+scheduled reindex — in [`deploy/README.md`](deploy/README.md).
+
 ## 🏗️ How it works
 
 ```mermaid

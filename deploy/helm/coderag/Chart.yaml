@@ -1,0 +1,31 @@
+apiVersion: v2
+name: coderag
+description: >-
+  Standalone, local-first semantic code-search engine. Self-host the HTTP/REST
+  API (and optional Streamlit UI) on Kubernetes with a persistent index, a git
+  workspace, and scheduled re-indexing.
+type: application
+
+# Chart version — bump on every chart change (independent of the app version).
+version: 0.1.0
+
+# Version of CodeRAG this chart deploys by default. No versioned container images
+# are published yet, so the default image tag is the rolling `:beta` channel; pin
+# `image.tag` to an immutable `:sha-<commit>` tag for reproducible deploys.
+appVersion: "1.0.0"
+
+home: https://github.com/Neverdecel/CodeRAG
+sources:
+  - https://github.com/Neverdecel/CodeRAG
+keywords:
+  - code-search
+  - rag
+  - embeddings
+  - semantic-search
+  - faiss
+maintainers:
+  - name: Neverdecel
+    url: https://github.com/Neverdecel
+annotations:
+  category: Developer Tools
+  licenses: Apache-2.0

@@ -1,0 +1,253 @@
+# Default values for the CodeRAG Helm chart.
+# This is a YAML-formatted file. Override any of these with `--set` or `-f my-values.yaml`.
+#
+# Quick start (server-only, indexing a public git repo):
+#
+#   helm install coderag ./deploy/helm/coderag \
+#     --set workspace.git.repository=https://github.com/Neverdecel/CodeRAG.git
+#
+# See deploy/README.md for the full guide (UI, ingress, private repos, OpenAI/Anthropic).
+
+# -- Override the chart name used in resource names (rarely needed).
+nameOverride: ""
+# -- Fully override the generated resource name prefix.
+fullnameOverride: ""
+
+image:
+  # -- Container image repository. The UI reuses this repo with the `uiSuffix` appended.
+  repository: ghcr.io/neverdecel/coderag
+  # -- Image tag. Empty defaults to the rolling `beta` channel. Pin to an immutable
+  # `sha-<commit>` tag for reproducible deploys.
+  tag: ""
+  # -- Suffix appended to `tag` for the Streamlit UI image (published as `:beta-ui`).
+  uiSuffix: "-ui"
+  pullPolicy: IfNotPresent
+  # -- Names of pre-created docker-registry Secrets for pulling private images.
+  pullSecrets: []
+
+# --- The codebase CodeRAG indexes (mounted at workspace.mountPath in every pod) ---
+workspace:
+  # -- How the codebase gets into the pod:
+  #   emptyDir      — empty volume (default): the chart installs and runs standalone with
+  #                   no required config; point it at your code by switching to one of the
+  #                   sources below, or populate it via extraInitContainers / `kubectl cp`.
+  #   git           — an init container clones workspace.git.repository into an emptyDir.
+  #   existingClaim — mount a PVC you have already populated with your code.
+  source: emptyDir
+  # -- Where the codebase is mounted (maps to CODERAG_WATCHED_DIR).
+  mountPath: /workspace
+  # -- Mount the workspace read-only in the app container (writes happen via the
+  # git init/sync containers, never the app).
+  readOnly: true
+  git:
+    # -- Repository to clone. REQUIRED when source=git.
+    repository: ""
+    # -- Branch or tag to check out. Empty clones the default branch.
+    ref: ""
+    # -- Shallow-clone depth (1 = latest commit only). Set 0 for a full clone.
+    depth: 1
+    # -- Image providing the `git` binary for the clone/sync containers.
+    image: alpine/git:2.45.2
+    # -- Optional: keep the workspace fresh with a sidecar that `git pull`s on an interval.
+    sync:
+      enabled: false
+      # -- Seconds between pulls.
+      periodSeconds: 300
+  # -- PVC name to mount when source=existingClaim.
+  existingClaim: ""
+
+# --- Persistent index (SQLite source-of-truth + FAISS cache + downloaded model) ---
+# CodeRAG is a single-writer engine, so each writer (the server, or the UI when
+# enabled) gets its own ReadWriteOnce volume. Do not point two writers at one claim.
+persistence:
+  # -- Persist the index to a PVC. When false, an ephemeral emptyDir is used and the
+  # index is rebuilt on every restart (fine for demos, not for real use).
+  enabled: true
+  # -- Where the index lives (maps to CODERAG_STORE_DIR).
+  mountPath: /data
+  size: 10Gi
+  # -- StorageClass for dynamic provisioning. Works out of the box on most clusters:
+  #   ""        use the cluster's DEFAULT StorageClass (EKS gp3/gp2, GKE standard-rwo,
+  #             AKS managed-csi, k3s local-path, Minikube/kind standard, …).
+  #   "<name>"  a specific class, e.g. "longhorn", "nfs-client", "openebs-hostpath", "gp3".
+  #   "-"       disable dynamic provisioning and bind statically (see volumeName/selector).
+  storageClass: ""
+  # ReadWriteOnce suits the single-writer index. ReadWriteMany also works if your storage
+  # (NFS, CephFS, …) provides it, but is not required.
+  accessModes:
+    - ReadWriteOnce
+  # -- Bind a specific pre-provisioned PersistentVolume (static provisioning — common for
+  # NFS / hostPath / local PVs in self-managed clusters). Usually paired with storageClass: "-".
+  volumeName: ""
+  # -- Match a pre-provisioned PV by labels instead of by name.
+  selector: {}
+  # -- Extra annotations on the PVC (storage-driver hints, backup policies, …).
+  annotations: {}
+  # -- Mount an existing PVC for the SERVER index instead of creating one.
+  existingClaim: ""
+
+modelCache:
+  # -- Where the local embedding model is cached (maps to CODERAG_CACHE_DIR). Defaults
+  # to a subdirectory of the data volume so the ~130 MB model is downloaded once and
+  # survives restarts. Set to a path on a separate volume if you prefer.
+  dir: /data/.model-cache
+
+# --- Engine configuration (rendered into a ConfigMap; CODERAG_* env) ---
+config:
+  # fastembed (local, no key) | openai | fake
+  provider: fastembed
+  model: BAAI/bge-small-en-v1.5
+  indexType: auto
+  ivfThreshold: 50000
+  topK: 8
+  # LLM answer backend (only used by the optional `--answer` / UI answer feature).
+  llmProvider: openai
+  chatModel: gpt-4o-mini
+  anthropicModel: claude-opus-4-8
+  # -- Point at a self-hosted OpenAI-compatible server (Ollama, vLLM, …). Optional.
+  openaiBaseUrl: ""
+  # -- Arbitrary extra CODERAG_* (or other) env vars added to the ConfigMap.
+  extraEnv: {}
+
+# --- API keys (only needed for OpenAI/Anthropic embeddings or LLM answers) ---
+secrets:
+  # -- Create a Secret from the inline keys below.
+  create: true
+  openaiApiKey: ""
+  anthropicApiKey: ""
+  # -- Use a pre-existing Secret (with OPENAI_API_KEY / ANTHROPIC_API_KEY keys) instead
+  # of creating one. Takes precedence over the inline keys.
+  existingSecret: ""
+
+# --- HTTP/REST API (the primary, recommended surface) ---
+server:
+  enabled: true
+  containerPort: 8000
+  service:
+    type: ClusterIP
+    port: 8000
+    annotations: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  # -- First boot downloads the embedding model before the API binds, so give the
+  # startup probe generous headroom (periodSeconds * failureThreshold = max boot time).
+  startupProbe:
+    periodSeconds: 10
+    failureThreshold: 30
+  podAnnotations: {}
+  # -- Extra env vars (list of {name,value|valueFrom}) for the server container.
+  extraEnv: []
+
+# --- Streamlit UI (optional; runs as an INDEPENDENT instance with its own index) ---
+# The UI bundles the engine and writes its own index, so when enabled it gets a
+# separate data volume and workspace. Build its index with the in-app "Reindex"
+# button. For a shared, server-maintained index, prefer the server + an ingress.
+ui:
+  enabled: false
+  containerPort: 8501
+  service:
+    type: ClusterIP
+    port: 8501
+    annotations: {}
+  persistence:
+    size: 10Gi
+    # Same semantics as persistence.storageClass above ("" = default, "-" = static).
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    volumeName: ""
+    selector: {}
+    annotations: {}
+    existingClaim: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  startupProbe:
+    periodSeconds: 10
+    failureThreshold: 30
+  podAnnotations: {}
+  extraEnv: []
+
+# --- Indexing (drives the SERVER over HTTP — no second writer on the volume) ---
+index:
+  # -- One-shot Job, re-created each `helm upgrade`, that waits for the server and then
+  # triggers a build via POST /index. Keeps the index populated without manual steps.
+  initJob:
+    enabled: true
+    # Force a clean rebuild (full=true) instead of an incremental update.
+    full: true
+    backoffLimit: 3
+    # Auto-clean finished Jobs after this many seconds.
+    ttlSecondsAfterFinished: 600
+  # -- Recurring reindex to pick up workspace changes (pairs well with git.sync).
+  cronjob:
+    enabled: false
+    schedule: "*/30 * * * *"
+    full: false
+    backoffLimit: 2
+    concurrencyPolicy: Forbid
+  # -- Image used by the index/reindex jobs (needs curl + sh).
+  image: curlimages/curl:8.11.1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: coderag.local
+      paths:
+        - path: /
+          pathType: Prefix
+          # Which service to route to: server | ui
+          service: server
+  tls: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# -- CodeRAG never talks to the Kubernetes API, so the token is not mounted.
+automountServiceAccountToken: false
+
+# --- Pod- and container-level hardening (applied to every workload) ---
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  # Make mounted volumes group-writable by the non-root coderag user (uid/gid 10001).
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# --- Pod-level escape hatches (private-repo git auth, custom CA, …) ---
+extraVolumes: []
+extraVolumeMounts: []
+extraInitContainers: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
