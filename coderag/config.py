@@ -88,6 +88,10 @@ class Config:
     model: str = "BAAI/bge-small-en-v1.5"
     openai_model: str = "text-embedding-3-small"
     openai_api_key: str | None = None
+    # Point the OpenAI-compatible client at a self-hosted / local server (Ollama, vLLM,
+    # LM Studio, LocalAI, text-embeddings-inference, …). Used for both embeddings and the
+    # ``openai`` answer backend. When set, an API key is optional.
+    openai_base_url: str | None = None
     cache_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "coderag")
 
     # --- Locations ---
@@ -120,7 +124,13 @@ class Config:
     index_workers: int = 4
 
     # --- Optional LLM answer surface ---
+    # Which backend turns retrieved chunks into a grounded answer.
+    llm_provider: str = "openai"  # "openai" | "anthropic"
+    # OpenAI (or self-hosted OpenAI-compatible) chat model used for answers.
     chat_model: str = "gpt-4o-mini"
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-opus-4-8"
+    answer_max_tokens: int = 1024
 
     @property
     def db_path(self) -> Path:
@@ -143,6 +153,7 @@ class Config:
             model=_env_str("CODERAG_MODEL", cls.model),
             openai_model=_env_str("CODERAG_OPENAI_MODEL", cls.openai_model),
             openai_api_key=os.getenv("OPENAI_API_KEY"),
+            openai_base_url=os.getenv("OPENAI_BASE_URL"),
             cache_dir=_env_path(
                 "CODERAG_CACHE_DIR", Path.home() / ".cache" / "coderag"
             ),
@@ -157,7 +168,13 @@ class Config:
             lexical_weight=_env_float("CODERAG_LEXICAL_WEIGHT", cls.lexical_weight),
             embed_batch_size=_env_int("CODERAG_EMBED_BATCH", cls.embed_batch_size),
             index_workers=_env_int("CODERAG_WORKERS", cls.index_workers),
+            llm_provider=_env_str("CODERAG_LLM_PROVIDER", cls.llm_provider),
             chat_model=_env_str("CODERAG_CHAT_MODEL", cls.chat_model),
+            anthropic_api_key=os.getenv("ANTHROPIC_API_KEY"),
+            anthropic_model=_env_str("CODERAG_ANTHROPIC_MODEL", cls.anthropic_model),
+            answer_max_tokens=_env_int(
+                "CODERAG_ANSWER_MAX_TOKENS", cls.answer_max_tokens
+            ),
         )
         if overrides:
             base = base.with_overrides(**overrides)

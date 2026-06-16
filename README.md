@@ -23,7 +23,8 @@ codebases**. Use it from the **CLI**, embed it as a **Python library**, self-hos
 
 ## ✨ Highlights
 
-- **Local-first, zero-key.** Default embeddings run locally via [fastembed](https://github.com/qdrant/fastembed) (ONNX, no PyTorch). OpenAI is optional.
+- **Local-first, zero-key.** Default embeddings run locally via [fastembed](https://github.com/qdrant/fastembed) (ONNX, no PyTorch). Self-hosted, OpenAI, and Anthropic backends are all optional add-ons.
+- **Bring your own model platform.** Built for self-hosted and local models first (any OpenAI-compatible server — Ollama, vLLM, LM Studio, LocalAI), with first-class **OpenAI API** and **Anthropic API** support when you want it.
 - **Symbol-aware chunking.** Indexes *functions, classes, and methods* (Python via `ast`; JS/TS/Go/Rust/Java via tree-sitter), not crude fixed-size blocks — so results point at real code units with `file:line` citations.
 - **Hybrid retrieval.** Dense vector search **+** BM25 keyword search, fused with Reciprocal Rank Fusion. Great at both "what does this *mean*" and exact-identifier lookups.
 - **Incremental & live.** Content-hashed indexing only re-embeds files that changed; a debounced watcher keeps the index current as you code. No duplicate or stale vectors.
@@ -35,9 +36,11 @@ codebases**. Use it from the **CLI**, embed it as a **Python library**, self-hos
 ```bash
 pip install -e .            # core engine (local embeddings included)
 # optional extras:
-pip install -e ".[server]"  # HTTP/REST API
-pip install -e ".[ui]"      # Streamlit web UI
-pip install -e ".[openai]"  # OpenAI embeddings / LLM answers
+pip install -e ".[server]"     # HTTP/REST API
+pip install -e ".[ui]"         # Streamlit web UI
+pip install -e ".[openai]"     # OpenAI (or self-hosted OpenAI-compatible) embeddings / answers
+pip install -e ".[anthropic]"  # Anthropic (Claude) LLM answers
+pip install -e ".[all]"        # everything above
 ```
 
 Index a codebase and search it — no configuration, no API key:
@@ -97,8 +100,8 @@ Self-host it once and point any number of custom apps or teammates at a big shar
 ### Web UI  (`coderag ui`)
 
 Streamlit app: search box, retrieved chunks with `path:line` citations and similarity
-scores, a one-click **Reindex** button, and an optional streamed LLM answer (when an OpenAI
-key is configured).
+scores, a one-click **Reindex** button, and an optional streamed LLM answer (when an
+OpenAI/Anthropic key or a self-hosted endpoint is configured).
 
 ## 🐳 Docker (beta)
 
@@ -133,7 +136,7 @@ adds a `-ui` suffix. The container indexes `/workspace` and stores its index in 
 ```mermaid
 graph LR
     A[Source files] --> B[Symbol-aware chunking<br/>ast / tree-sitter]
-    B --> C[Embeddings<br/>fastembed · OpenAI]
+    B --> C[Embeddings<br/>fastembed · OpenAI · self-hosted]
     C --> D[(SQLite store<br/>chunks + vectors + FTS5)]
     D --> E[FAISS index<br/>Flat → IVF]
     Q[Query] --> F[Dense + BM25]
@@ -164,7 +167,12 @@ Everything is configurable via `CODERAG_*` environment variables or a `.env` fil
 | `CODERAG_INDEX_TYPE` | `auto` | `auto` · `flat` · `ivf` |
 | `CODERAG_IVF_THRESHOLD` | `50000` | Vectors before switching Flat → IVF |
 | `CODERAG_TOP_K` | `8` | Results returned |
-| `OPENAI_API_KEY` | – | Needed only for OpenAI embeddings / answers |
+| `OPENAI_API_KEY` | – | OpenAI embeddings / answers |
+| `OPENAI_BASE_URL` | – | Point at a self-hosted / local OpenAI-compatible server (Ollama, vLLM, …) |
+| `CODERAG_LLM_PROVIDER` | `openai` | Answer backend: `openai` · `anthropic` |
+| `CODERAG_CHAT_MODEL` | `gpt-4o-mini` | OpenAI (or self-hosted) chat model for answers |
+| `ANTHROPIC_API_KEY` | – | Anthropic (Claude) answers |
+| `CODERAG_ANTHROPIC_MODEL` | `claude-opus-4-8` | Anthropic chat model for answers |
 
 ## 🧩 Supported languages
 

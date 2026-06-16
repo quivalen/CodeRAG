@@ -55,7 +55,9 @@ def get_provider(config: Config) -> EmbeddingProvider:
         from coderag.embeddings.openai_provider import OpenAIEmbeddingProvider
 
         return OpenAIEmbeddingProvider(
-            model=config.openai_model, api_key=config.openai_api_key
+            model=config.openai_model,
+            api_key=config.openai_api_key,
+            base_url=config.openai_base_url,
         )
     raise ValueError(
         f"Unknown embedding provider {config.provider!r}. "

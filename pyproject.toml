@@ -39,6 +39,16 @@ ui = [
 openai = [
     "openai>=1.44,<2",
 ]
+anthropic = [
+    "anthropic>=0.40,<1",
+]
+all = [
+    "fastapi>=0.110,<1",
+    "uvicorn[standard]>=0.29",
+    "streamlit>=1.38,<2",
+    "openai>=1.44,<2",
+    "anthropic>=0.40,<1",
+]
 dev = [
     "ruff>=0.6",
     "mypy>=1.11",

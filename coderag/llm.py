@@ -1,8 +1,16 @@
 """Optional LLM answer surface — turn retrieved chunks into a grounded, cited answer.
 
-This is intentionally thin and optional: CodeRAG's core value is retrieval. When an OpenAI
-key is configured, ``stream_answer`` composes the top hits into a prompt and streams a
+This is intentionally thin and optional: CodeRAG's core value is retrieval. When an LLM
+backend is configured, ``stream_answer`` composes the top hits into a prompt and streams a
 response; otherwise callers should just show the retrieved chunks.
+
+Three backends are supported, selected by ``config.llm_provider``:
+
+- ``openai`` — the OpenAI API, or any OpenAI-compatible server (set ``OPENAI_BASE_URL`` to
+  point at a self-hosted / local model: Ollama, vLLM, LM Studio, LocalAI, …).
+- ``anthropic`` — the Anthropic API (Claude), via the official ``anthropic`` SDK.
+
+Heavy SDKs are imported lazily so the core engine stays dependency-light.
 """
 
 from __future__ import annotations
@@ -10,6 +18,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Iterator, List
 
+from coderag.config import Config
 from coderag.types import SearchHit
 
 if TYPE_CHECKING:
@@ -38,26 +47,44 @@ def build_context(hits: List[SearchHit], max_chars: int = 8000) -> str:
 
 
 def stream_answer(cr: "CodeRAG", query: str, top_k: int | None = None) -> Iterator[str]:
-    """Yield answer tokens. Raises RuntimeError if no OpenAI key is configured."""
+    """Yield answer tokens. Raises RuntimeError if no LLM backend is configured."""
     hits = cr.search(query, top_k or cr.config.top_k)
     if not hits:
         yield "No relevant code was found in the index for that query."
         return
 
-    api_key = cr.config.openai_api_key
-    if not api_key:
+    context = build_context(hits)
+    user = f"Question: {query}\n\nRetrieved code context:\n{context}"
+
+    provider = cr.config.llm_provider.lower()
+    if provider == "openai":
+        yield from _stream_openai(cr.config, user)
+    elif provider == "anthropic":
+        yield from _stream_anthropic(cr.config, user)
+    else:
         raise RuntimeError(
-            "LLM answers require an OpenAI API key (set OPENAI_API_KEY). "
-            "Retrieved chunks are still available without it."
+            f"Unknown LLM provider {cr.config.llm_provider!r}. "
+            "Set CODERAG_LLM_PROVIDER to 'openai' or 'anthropic'."
+        )
+
+
+def _stream_openai(config: Config, user: str) -> Iterator[str]:
+    """Stream an answer from OpenAI, or any OpenAI-compatible (self-hosted) server."""
+    if not config.openai_api_key and not config.openai_base_url:
+        raise RuntimeError(
+            "LLM answers via OpenAI require an API key (set OPENAI_API_KEY) or a "
+            "self-hosted endpoint (set OPENAI_BASE_URL). Retrieved chunks are still "
+            "available without it."
         )
 
     from openai import OpenAI
 
-    client = OpenAI(api_key=api_key)
-    context = build_context(hits)
-    user = f"Question: {query}\n\nRetrieved code context:\n{context}"
+    client = OpenAI(
+        api_key=config.openai_api_key or "not-needed",
+        base_url=config.openai_base_url,
+    )
     stream = client.chat.completions.create(
-        model=cr.config.chat_model,
+        model=config.chat_model,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user},
@@ -68,3 +95,23 @@ def stream_answer(cr: "CodeRAG", query: str, top_k: int | None = None) -> Iterat
     for part in stream:
         if part.choices and part.choices[0].delta.content:
             yield part.choices[0].delta.content
+
+
+def _stream_anthropic(config: Config, user: str) -> Iterator[str]:
+    """Stream an answer from the Anthropic API (Claude)."""
+    if not config.anthropic_api_key:
+        raise RuntimeError(
+            "LLM answers via Anthropic require an API key (set ANTHROPIC_API_KEY). "
+            "Retrieved chunks are still available without it."
+        )
+
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=config.anthropic_api_key)
+    with client.messages.stream(
+        model=config.anthropic_model,
+        max_tokens=config.answer_max_tokens,
+        system=SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": user}],
+    ) as stream:
+        yield from stream.text_stream

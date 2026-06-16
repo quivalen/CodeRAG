@@ -174,7 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument(
         "--answer",
         action="store_true",
-        help="Also stream an LLM answer (needs OpenAI key).",
+        help="Also stream an LLM answer (needs an OpenAI or Anthropic key, "
+        "or a self-hosted endpoint).",
     )
     _add_common(p_search)
     p_search.set_defaults(func=cmd_search)

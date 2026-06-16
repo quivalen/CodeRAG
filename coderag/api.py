@@ -141,6 +141,7 @@ class CodeRAG:
             "provider": self.config.provider,
             "model": self.provider.model_id,
             "embedding_dim": self.provider.dim,
+            "llm_provider": self.config.llm_provider,
             "index_type": self.vectors.kind,
             "store_dir": str(self.config.store_dir),
             "watched_dir": str(self.config.watched_dir),
