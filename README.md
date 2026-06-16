@@ -100,6 +100,34 @@ Streamlit app: search box, retrieved chunks with `path:line` citations and simil
 scores, a one-click **Reindex** button, and an optional streamed LLM answer (when an OpenAI
 key is configured).
 
+## 🐳 Docker (beta)
+
+Prebuilt **multi-arch** images (`linux/amd64` + `linux/arm64`) are published to GHCR on
+every push to `master`. **Beta** — interfaces and tags may change.
+
+```bash
+# HTTP/REST API on :8000 — mount a repo to index, persist the index in a named volume
+docker run --rm -p 8000:8000 \
+  -v "$PWD:/workspace:ro" -v coderag-index:/data \
+  ghcr.io/neverdecel/coderag:beta
+
+# build the index once, then query the running server
+curl -X POST localhost:8000/index -H 'content-type: application/json' -d '{"full": true}'
+curl "localhost:8000/search?q=where%20is%20retry%20handled&k=5"
+```
+
+```bash
+# Streamlit UI on :8501
+docker run --rm -p 8501:8501 \
+  -v "$PWD:/workspace:ro" -v coderag-index:/data \
+  ghcr.io/neverdecel/coderag:beta-ui
+```
+
+Tags: `:beta` (latest `master`), `:edge` (alias), `:sha-<commit>` (immutable); the UI image
+adds a `-ui` suffix. The container indexes `/workspace` and stores its index in `/data`
+(`CODERAG_WATCHED_DIR` / `CODERAG_STORE_DIR`). For OpenAI embeddings/answers, add
+`-e OPENAI_API_KEY=…`.
+
 ## 🏗️ How it works
 
 ```mermaid

@@ -8,3 +8,9 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  # Keep the Dockerfile base image and the uv pin fresh.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
