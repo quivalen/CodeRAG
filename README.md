@@ -11,6 +11,7 @@
 [![CI](https://github.com/Neverdecel/CodeRAG/actions/workflows/ci-tests.yml/badge.svg?branch=master)](https://github.com/Neverdecel/CodeRAG/actions/workflows/ci-tests.yml)
 [![Docker](https://github.com/Neverdecel/CodeRAG/actions/workflows/docker-beta.yml/badge.svg?branch=master)](https://github.com/Neverdecel/CodeRAG/actions/workflows/docker-beta.yml)
 [![GHCR](https://img.shields.io/badge/ghcr.io-coderag-2496ED?logo=docker&logoColor=white)](https://github.com/Neverdecel/CodeRAG/pkgs/container/coderag)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Neverdecel/CodeRAG/badge)](https://scorecard.dev/viewer/?uri=github.com/Neverdecel/CodeRAG)
 
 CodeRAG indexes a whole codebase into a hybrid (vector + keyword) search index and answers
 questions like *"where is retry/backoff handled?"* with the exact functions, classes, and
