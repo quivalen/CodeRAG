@@ -129,8 +129,14 @@ def _llm_status(config: "Config") -> Tuple[bool, str]:
     """Whether an answer backend is usable, plus a human label — drives the answer UI."""
     provider = config.llm_provider.lower()
     if provider == "openai":
-        ok = bool(config.openai_api_key or config.openai_base_url)
-        return ok, f"OpenAI · {config.chat_model}"
+        base_url = config.openai_base_url
+        ok = bool(config.openai_api_key or base_url)
+        # The "openai" provider is also the client for any OpenAI-compatible server
+        # (Ollama, vLLM, LM Studio, …). When a custom base URL is set, it's not OpenAI
+        # itself, so don't claim it is — the endpoint URL is shown alongside this label.
+        compatible = bool(base_url) and "api.openai.com" not in base_url
+        name = "OpenAI-compatible" if compatible else "OpenAI"
+        return ok, f"{name} · {config.chat_model}"
     if provider == "anthropic":
         return bool(config.anthropic_api_key), f"Anthropic · {config.anthropic_model}"
     return False, provider
