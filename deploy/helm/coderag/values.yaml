@@ -50,6 +50,16 @@ workspace:
     # Digest-pinned for supply-chain integrity (re-resolve with
     # `docker buildx imagetools inspect alpine/git:2.45.2`).
     image: alpine/git:2.45.2@sha256:16ad8e788e1d3b0c30f18da8dde5c0ace3b187445a62d8af893b003ca1e70592
+    # -- Resource requests/limits for the git clone init container and the sync
+    # sidecar. Set by default so the sidecar satisfies clusters that mandate
+    # resources on every container (e.g. Kyverno require-resources / LimitRange).
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
     # -- Optional: keep the workspace fresh with a sidecar that `git pull`s on an interval.
     sync:
       enabled: false

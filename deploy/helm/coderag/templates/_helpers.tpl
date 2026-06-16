@@ -154,6 +154,8 @@ mode = "clone" (init container) | "sync" (sidecar loop).
   imagePullPolicy: {{ $ctx.Values.image.pullPolicy }}
   securityContext:
     {{- toYaml $ctx.Values.securityContext | nindent 4 }}
+  resources:
+    {{- toYaml $ws.git.resources | nindent 4 }}
   env:
     - name: HOME
       value: /tmp
@@ -203,6 +205,25 @@ mode = "clone" (init container) | "sync" (sidecar loop).
         git -C "$DEST" pull --ff-only -- || echo "[git-sync] pull failed (continuing)"
       done
     {{- end }}
+  {{- if eq .mode "sync" }}
+  # Lightweight liveness/readiness for the long-running sync sidecar: it is healthy
+  # once the workspace has been cloned (the clone init container guarantees this
+  # before the sidecar starts). These also satisfy admission policies that require a
+  # probe on every container (e.g. Kyverno require-probes). The short-lived "clone"
+  # init container takes no probes.
+  livenessProbe:
+    exec:
+      command: ["/bin/sh", "-c", "test -d \"$DEST/.git\""]
+    initialDelaySeconds: 10
+    periodSeconds: 30
+    timeoutSeconds: 5
+  readinessProbe:
+    exec:
+      command: ["/bin/sh", "-c", "test -d \"$DEST/.git\""]
+    initialDelaySeconds: 5
+    periodSeconds: 30
+    timeoutSeconds: 5
+  {{- end }}
   volumeMounts:
     - name: workspace
       mountPath: {{ $ws.mountPath }}
