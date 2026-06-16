@@ -1,4 +1,8 @@
-# 🔎 CodeRAG
+<p align="center">
+  <img src="assets/logo/coderag-logo.png" alt="CodeRAG logo" width="160" />
+</p>
+
+# CodeRAG
 
 **A standalone, local-first semantic code-search engine for large and custom codebases.**
 

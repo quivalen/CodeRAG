@@ -70,7 +70,13 @@ include = ["coderag*"]
 
 [tool.setuptools.package-data]
 # Ship the web UI's templates and static assets inside the wheel.
-"coderag.surfaces" = ["templates/*.html", "static/*.css", "static/*.js"]
+"coderag.surfaces" = [
+    "templates/*.html",
+    "static/*.css",
+    "static/*.js",
+    "static/*.png",
+    "static/*.ico",
+]
 
 [tool.pytest.ini_options]
 markers = [

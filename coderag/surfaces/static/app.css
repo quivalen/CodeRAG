@@ -35,8 +35,9 @@ code { font-family: var(--mono); font-size: 0.85em; }
   border-bottom: 1px solid var(--border);
   position: sticky; top: 0; z-index: 10;
 }
-.brand { font-weight: 700; font-size: 1.1rem; color: var(--ink); }
+.brand { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 700; font-size: 1.1rem; color: var(--ink); }
 .brand:hover { text-decoration: none; }
+.brand-logo { display: block; image-rendering: pixelated; }
 .tabs { display: flex; gap: 0.25rem; }
 .tabs a {
   padding: 0.35rem 0.8rem; border-radius: 8px; color: var(--muted); font-weight: 500;

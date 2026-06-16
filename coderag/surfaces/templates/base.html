@@ -4,12 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}CodeRAG{% endblock %}</title>
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+  <link rel="icon" type="image/png" sizes="256x256" href="/static/favicon-256.png">
+  <link rel="apple-touch-icon" href="/static/favicon-256.png">
   <link rel="stylesheet" href="/assets/pygments.css">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/">🔎 CodeRAG</a>
+    <a class="brand" href="/"><img class="brand-logo" src="/static/coderag-logo.png" alt="" width="28" height="28"> CodeRAG</a>
     <nav class="tabs">
       <a href="/" class="{{ 'active' if active == 'search' }}">Search</a>
       <a href="/browse" class="{{ 'active' if active == 'browse' }}">Browse</a>
