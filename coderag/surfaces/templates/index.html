@@ -4,13 +4,17 @@
 {% macro searchbar(hero=False) %}
 <form class="searchbar{{ ' searchbar--hero' if hero }}" method="get" action="/" role="search">
   <div class="searchbar-field">
+    {% if hero %}
+    <span class="prompt" aria-hidden="true">❯</span>
+    {% else %}
     <svg class="searchbar-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
          stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
       <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
     </svg>
+    {% endif %}
     <input type="search" name="q" value="{{ q or '' }}"
-           placeholder="Search your codebase by meaning…" aria-label="Search query"
-           autocomplete="off" spellcheck="false" {{ 'autofocus' if not q }}>
+           placeholder="{{ 'Ask what the code does, e.g. where is retry handled?' if hero else 'Search by meaning…' }}"
+           aria-label="Search query" autocomplete="off" spellcheck="false" {{ 'autofocus' if not q }}>
     <button type="submit" class="btn btn-accent">Search</button>
   </div>
   {% if not hero %}
@@ -61,14 +65,21 @@
     <div class="results-head"><h2>{{ hits | length }} result{{ '' if hits | length == 1 else 's' }}</h2></div>
     {% include "_results.html" %}
   {% else %}
-    <div class="notice">No results for <strong>{{ q }}</strong>. Try broader terms or relax the filters.</div>
+    <div class="notice">No results for <strong>{{ q }}</strong> — try fewer or broader terms, or relax the filters.</div>
   {% endif %}
 {% else %}
   <section class="hero">
-    <img class="hero-logo" src="/static/coderag-logo.png" alt="CodeRAG" width="96" height="96">
-    <h1 class="hero-title">Search your codebase by <span class="grad">meaning</span></h1>
-    <p class="hero-sub">Hybrid semantic&nbsp;+&nbsp;keyword retrieval over your code — ranked by what it means, with <code>path:line</code> citations.</p>
-    {{ searchbar(hero=True) }}
+    <img class="hero-logo" src="/static/coderag-logo-128.png" alt="CodeRAG" width="64" height="64">
+    <p class="eyebrow">Local-first semantic code search</p>
+    <h1 class="hero-title">Search your code by what it <span class="lit">means</span></h1>
+    <p class="hero-sub">Hybrid semantic&nbsp;+&nbsp;keyword retrieval over your repo — ranked by intent, with <code>path:line</code> citations.</p>
+    <div class="qwin">
+      <div class="qwin-bar">
+        <span class="qwin-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="qwin-path" title="{{ status.watched_dir if status else '' }}">{{ status.watched_dir if status and status.watched_dir else 'your repository' }}</span>
+      </div>
+      <div class="qwin-body">{{ searchbar(hero=True) }}</div>
+    </div>
     {% include "_empty.html" %}
   </section>
 {% endif %}

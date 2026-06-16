@@ -23,6 +23,7 @@ annotations let them resolve against that local scope instead.
 """
 
 import logging
+import re
 import secrets
 import threading
 import time
@@ -227,6 +228,13 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
                 '[data-theme="dark"] .highlight'
             ),
         )
+    )
+    # Pygments emits the table-mode line-number helper rules (td.linenos/span.linenos)
+    # WITHOUT the theme-scope prefix, so the dark style's gutter background (#0d1117)
+    # leaks into light mode. Strip the background from those structural rules and let
+    # app.css's `.code .linenos` own the gutter colour in both themes.
+    pygments_css = re.sub(
+        r"(\.linenos[^{]*\{[^}]*?)background-color:[^;]+;", r"\1", pygments_css
     )
     # Serialize reindexing so concurrent clicks can't race the single-writer store.
     index_lock = threading.Lock()

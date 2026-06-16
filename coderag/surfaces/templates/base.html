@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#0c1426">
   <title>{% block title %}CodeRAG{% endblock %}</title>
   <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
   <link rel="icon" type="image/png" sizes="256x256" href="/static/favicon-256.png">
   <link rel="apple-touch-icon" href="/static/favicon-256.png">
   <!-- Resolve the theme before first paint to avoid a flash. No-JS falls back to light. -->
@@ -27,7 +28,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="CodeRAG home">
-      <img class="brand-logo" src="/static/coderag-logo.png" alt="" width="30" height="30">
+      <img class="brand-logo" src="/static/coderag-logo-64.png" alt="" width="30" height="30">
       <span class="brand-name">Code<span class="brand-accent">RAG</span></span>
     </a>
     <nav class="tabs" aria-label="Primary">
@@ -51,13 +52,16 @@
     </div>
   </header>
 
-  <div class="layout">
-    <aside class="sidebar">{% include "_sidebar.html" %}</aside>
+  {# Hide the sidebar on the empty landing — the Query Window owns it full-width.
+     Keep it everywhere else, including search results, browse, status, and file. #}
+  {% set show_sidebar = not (active == 'search' and not q) %}
+  <div class="layout{{ ' layout--solo' if not show_sidebar }}">
+    {% if show_sidebar %}<aside class="sidebar">{% include "_sidebar.html" %}</aside>{% endif %}
     <main class="content">
       {% if demo %}
       <div class="demo-banner">
         <span class="demo-dot" aria-hidden="true"></span>
-        <span><strong>Demo mode</strong> — {{ demo_left }}/{{ demo_max }} AI answers left this session ({{ demo_cooldown }}s between). Search is unlimited.</span>
+        <span><strong>Demo mode</strong> — search is unlimited; AI answers are capped at {{ demo_left }}/{{ demo_max }} this session ({{ demo_cooldown }}s between).</span>
       </div>
       {% endif %}
       {% block content %}{% endblock %}

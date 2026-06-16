@@ -1,8 +1,11 @@
 {% if status and status.total_chunks == 0 %}
-  <div class="notice notice-warn">The index is empty — click <strong>Reindex</strong> in the sidebar to build it.</div>
+  <div class="notice notice-warn">
+    <span>Your index is empty — there's nothing to search yet.</span>
+    {% if not demo %}<form method="post" action="/reindex"><button type="submit" class="btn btn-accent">↻ Build the index</button></form>{% endif %}
+  </div>
 {% endif %}
-<p class="examples-label">Try one of these</p>
-<ul class="examples">
+<p class="history-label">Try a search</p>
+<ul class="history">
   {% for ex in examples %}
     <li><a href="/?q={{ ex | urlencode }}">{{ ex }}</a></li>
   {% endfor %}
