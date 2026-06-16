@@ -5,9 +5,11 @@ the network. Endpoints: ``GET /search``, ``POST /index``, ``GET /status``, ``GET
 
 Security: the API can read indexed source and file contents, so it is **opt-in
 authenticated**. Set ``CODERAG_API_KEY`` (``config.api_key``) and every request must then
-present ``Authorization: Bearer <key>`` or ``X-API-Key: <key>``. With no key configured
-there is no auth — only safe for trusted, loopback-only use. CORS is disabled unless
-``CODERAG_CORS_ORIGINS`` lists explicit origins (never ``*``).
+present ``Authorization: Bearer <key>`` or ``X-API-Key: <key>`` — except ``GET /status``,
+the health-probe target, which stays unauthenticated so a key-protected server can still
+pass its own liveness/readiness checks (it exposes only coarse index stats). With no key
+configured there is no auth — only safe for trusted, loopback-only use. CORS is disabled
+unless ``CODERAG_CORS_ORIGINS`` lists explicit origins (never ``*``).
 
 Note: this module intentionally does NOT use ``from __future__ import annotations`` — FastAPI
 must see the real Pydantic model classes (not stringized annotations) to bind request bodies.
@@ -28,17 +30,27 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(cr: "CodeRAG") -> "FastAPI":
-    from fastapi import Depends, FastAPI, Header, HTTPException, Query
+    from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
     from fastapi.middleware.cors import CORSMiddleware
     from pydantic import BaseModel
 
     api_key = cr.config.api_key
 
     def require_auth(
+        request: Request,
         authorization: Optional[str] = Header(default=None),
         x_api_key: Optional[str] = Header(default=None),
     ) -> None:
-        """Enforce the API key when one is configured; otherwise a no-op."""
+        """Enforce the API key when one is configured; otherwise a no-op.
+
+        ``GET /status`` is intentionally exempt: it is the liveness/health probe
+        target (container probes, the Docker HEALTHCHECK, and readiness gates all
+        hit it), so requiring auth here would make a server with CODERAG_API_KEY
+        set never pass its own health checks. It exposes only coarse index stats,
+        never source or file contents.
+        """
+        if request.url.path == "/status":
+            return
         if not api_key:
             return
         presented = x_api_key

@@ -146,13 +146,27 @@ def test_http_api_requires_key_when_configured(repo_with_code):
     cr.index()
     client = TestClient(create_app(cr))
 
-    assert client.get("/status").status_code == 401  # no key
-    assert client.get("/status", headers={"X-API-Key": "nope"}).status_code == 401
-    assert client.get("/status", headers={"X-API-Key": "s3cret"}).status_code == 200
+    # Protected endpoints require the key when one is configured.
+    assert client.get("/search", params={"q": "x"}).status_code == 401  # no key
     assert (
-        client.get("/status", headers={"Authorization": "Bearer s3cret"}).status_code
+        client.get("/search", params={"q": "x"}, headers={"X-API-Key": "nope"}).status_code
+        == 401
+    )
+    assert (
+        client.get("/search", params={"q": "x"}, headers={"X-API-Key": "s3cret"}).status_code
         == 200
     )
+    assert (
+        client.get(
+            "/search", params={"q": "x"}, headers={"Authorization": "Bearer s3cret"}
+        ).status_code
+        == 200
+    )
+
+    # /status is the health-probe target and is intentionally exempt from auth, so
+    # a server with an API key set can still pass its own liveness/readiness checks.
+    assert client.get("/status").status_code == 200
+    assert client.get("/status", headers={"X-API-Key": "nope"}).status_code == 200
 
 
 def test_file_endpoint_serves_only_indexed_files(repo_with_code):
