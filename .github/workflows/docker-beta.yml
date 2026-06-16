@@ -24,7 +24,27 @@ env:
   IMAGE_NAME: ghcr.io/neverdecel/coderag
 
 jobs:
+  # Compute ONE timestamp + short SHA shared by both matrix targets, so the server
+  # and UI images carry the *same* sortable base tag (`beta-<ts>-<sha>` /
+  # `beta-<ts>-<sha>-ui`). A GitOps image-updater (Flux ImagePolicy) needs a
+  # chronologically sortable tag to pick "the newest beta"; the rolling `:beta`
+  # tag is mutable and `:sha-<commit>` is not orderable. Computing the timestamp in
+  # one place keeps the two images' base tags byte-identical, so a single policy on
+  # the server tag also resolves the UI tag (UI = base tag + `-ui` suffix).
+  prepare:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - id: ver
+        run: echo "version=beta-$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: prepare
+    # `needs: prepare` is skipped-but-not-blocking on PRs (prepare is gated to
+    # non-PR events); always() keeps the build job running for PR validation.
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -62,6 +82,7 @@ jobs:
             suffix=${{ matrix.suffix }}
           tags: |
             type=raw,value=beta
+            type=raw,value=${{ needs.prepare.outputs.version }},enable=${{ github.event_name != 'pull_request' }}
             type=edge,branch=master
             type=sha,prefix=sha-
 
