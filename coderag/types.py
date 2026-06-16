@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 
-@dataclass
+@dataclass(slots=True)
 class Chunk:
     """A unit of indexed code — usually a function/class/method, or a line window."""
 
@@ -22,7 +22,7 @@ class Chunk:
         return self.end_line - self.start_line + 1
 
 
-@dataclass
+@dataclass(slots=True)
 class SearchHit:
     """A retrieval result, hydrated from the store."""
 

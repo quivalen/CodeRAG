@@ -92,6 +92,20 @@ def test_full_rebuild_resets(config):
     assert cr.store.total_chunks() == cr.vectors.ntotal
 
 
+def test_get_file_line_numbers_use_chunk_convention(config):
+    # A bare \r is a line break for str.splitlines() but NOT for the chunker's
+    # split("\n"); get_file must use the chunker's convention so a returned range
+    # matches the line numbers a SearchHit reports.
+    cr = _cr(config)
+    content = "line1\rstill_line1\nline2\nline3\n"
+    write(config.watched_dir / "f.txt", content)
+    cr.index()
+    expected = content.split("\n")
+    assert cr.get_file("f.txt", 1, 1) == expected[0]  # "line1\rstill_line1"
+    assert cr.get_file("f.txt", 2, 2) == expected[1]  # "line2"
+    assert cr.get_file("f.txt", 1, 2) == "\n".join(expected[:2])
+
+
 def test_index_survives_reopen(config, tmp_path):
     cr = _cr(config)
     write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")

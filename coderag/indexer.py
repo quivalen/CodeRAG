@@ -29,7 +29,7 @@ from coderag.types import IndexStats
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(slots=True)
 class _Work:
     rel: str
     language: str

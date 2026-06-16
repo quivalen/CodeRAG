@@ -11,6 +11,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional, Union
 
+from coderag._lines import split_lines
 from coderag.config import Config
 from coderag.types import IndexStats, SearchHit
 
@@ -135,10 +136,15 @@ class CodeRAG:
         rel = full.relative_to(root).as_posix()
         if self.store.get_file(rel) is None:
             raise FileNotFoundError(f"Not an indexed file: {path}")
-        text = full.read_text(encoding="utf-8", errors="replace")
+        # Decode raw bytes exactly as the indexer does — no universal-newline
+        # translation — so line numbers line up with the chunker (Path.read_text
+        # would collapse \r and \r\n to \n and desync the numbering).
+        text = full.read_bytes().decode("utf-8", errors="replace")
         if start_line is None and end_line is None:
             return text
-        lines = text.splitlines()
+        # Same line-splitting as the chunker, so a returned range matches the line
+        # numbers a SearchHit reports (str.splitlines() would desync on CRLF/\f/…).
+        lines = split_lines(text)
         lo = max(0, (start_line or 1) - 1)
         hi = min(len(lines), end_line or len(lines))
         return "\n".join(lines[lo:hi])

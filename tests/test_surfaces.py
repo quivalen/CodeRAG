@@ -130,6 +130,29 @@ def test_watcher_apply_handles_edit_and_delete(repo_with_code):
     assert cr.store.total_chunks() == cr.vectors.ntotal
 
 
+def test_watcher_handler_collects_only_code_paths():
+    import threading
+
+    from watchdog.events import (
+        DirModifiedEvent,
+        FileCreatedEvent,
+        FileModifiedEvent,
+        FileMovedEvent,
+    )
+
+    from coderag.watch import _Handler
+
+    pending: set = set()
+    handler = _Handler(pending, threading.Lock())
+
+    handler.on_modified(FileModifiedEvent("/repo/auth.py"))  # code file -> noted
+    handler.on_created(FileCreatedEvent("/repo/data.bin"))  # unknown ext -> ignored
+    handler.on_modified(DirModifiedEvent("/repo/pkg"))  # directory -> ignored
+    handler.on_moved(FileMovedEvent("/repo/old.py", "/repo/new.py"))  # both ends noted
+
+    assert pending == {"/repo/auth.py", "/repo/old.py", "/repo/new.py"}
+
+
 # --- HTTP API security ---
 
 

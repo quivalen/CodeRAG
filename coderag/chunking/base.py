@@ -13,11 +13,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
+from coderag._lines import split_lines
 from coderag.config import Config
 from coderag.types import Chunk
 
 
-@dataclass
+@dataclass(slots=True)
 class SymbolSpan:
     """A named code region discovered by a language extractor (1-based line range)."""
 
@@ -86,7 +87,7 @@ def build_chunks(
     text: str, language: str, spans: Sequence[SymbolSpan], config: Config
 ) -> List[Chunk]:
     """Build non-overlapping chunks from symbol spans + windowed gaps."""
-    lines = text.split("\n")
+    lines = split_lines(text)
     n = len(lines)
     if n == 0 or not text.strip():
         return []
