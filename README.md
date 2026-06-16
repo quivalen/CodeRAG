@@ -240,7 +240,7 @@ contribution details.
 
 ## 📄 License
 
-Apache License 2.0 — see [LICENSE](LICENSE-2.0.txt).
+Apache License 2.0 — see [LICENSE](LICENSE).
 
 ## 🙏 Acknowledgments
 

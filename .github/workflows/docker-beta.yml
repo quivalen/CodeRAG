@@ -10,11 +10,10 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# Least privilege at the top level; the build job below opts into exactly the
+# write scopes it needs (top-level write would fail OpenSSF Token-Permissions).
 permissions:
   contents: read
-  packages: write       # push to GHCR
-  id-token: write       # OIDC for build provenance
-  attestations: write   # SLSA provenance + SBOM attestations
 
 concurrency:
   group: docker-${{ github.workflow }}-${{ github.ref }}
@@ -47,6 +46,12 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Write scopes are scoped to this job only; the prepare job needs none.
+    permissions:
+      contents: read       # checkout
+      packages: write      # push images to GHCR
+      id-token: write      # OIDC for build provenance / keyless signing
+      attestations: write  # SLSA provenance + SBOM attestations
     strategy:
       fail-fast: false
       matrix:

@@ -242,7 +242,7 @@ class SQLiteStore:
         placeholders = ",".join("?" for _ in chunk_ids)
         with self._lock:
             rows = self._conn.execute(
-                "SELECT c.id, c.symbol, c.kind, c.start_line, c.end_line, c.language, "
+                "SELECT c.id, c.symbol, c.kind, c.start_line, c.end_line, c.language, "  # nosec B608 — IN-list is positional "?" placeholders; ids bound as params
                 "       c.text, f.path AS path "
                 "FROM chunks c JOIN files f ON f.id = c.file_id "
                 f"WHERE c.id IN ({placeholders})",

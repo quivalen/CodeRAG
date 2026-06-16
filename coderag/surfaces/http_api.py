@@ -128,7 +128,7 @@ def _is_public_host(host: str) -> bool:
     """True if ``host`` is reachable beyond loopback (so auth really matters)."""
     if host in ("127.0.0.1", "localhost", "::1"):
         return False
-    if host in ("0.0.0.0", "::"):
+    if host in ("0.0.0.0", "::"):  # nosec B104 — classifies a host as public; does not bind a socket
         return True
     try:
         return not ipaddress.ip_address(host).is_loopback

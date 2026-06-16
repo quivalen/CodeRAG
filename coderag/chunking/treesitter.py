@@ -9,6 +9,7 @@ grammar never breaks indexing.
 from __future__ import annotations
 
 import logging
+import warnings
 from functools import lru_cache
 from typing import Any, Callable, List, Set
 
@@ -85,12 +86,29 @@ DEF_NODE_TYPES = {
 
 _NAME_FIELDS = ("name", "type")
 
+# Upper bound on a single tree-sitter parse. tree-sitter's GLR error-recovery can
+# go super-linear in time and memory on adversarial input — e.g. a few stray
+# tokens scattered among many newlines — which would otherwise hang indexing (and
+# balloon RSS) on a hostile or garbled file. A parse that blows the budget raises,
+# and chunk_file falls back to line windows (its existing graceful-degradation
+# path). Real source parses in single-digit milliseconds, so this never trips on
+# legitimate code; it's a robustness guard, found via fuzzing the chunker.
+_PARSE_TIMEOUT_MICROS = 2_000_000  # 2s
+
 
 @lru_cache(maxsize=16)
 def _parser(language: str) -> Any:
     import tree_sitter as ts
 
-    return ts.Parser(_LANGUAGE_LOADERS[language]())
+    parser = ts.Parser(_LANGUAGE_LOADERS[language]())
+    # `timeout_micros` is deprecated upstream in favour of a parse-time progress
+    # callback, but that callback is ignored for bytestring sources in the pinned
+    # tree-sitter range (<0.26), so timeout_micros stays the working guard here.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        # Writable at runtime even though the stubs mark it read-only (deprecated).
+        parser.timeout_micros = _PARSE_TIMEOUT_MICROS  # type: ignore[misc]
+    return parser
 
 
 def _kind(node_type: str) -> str:

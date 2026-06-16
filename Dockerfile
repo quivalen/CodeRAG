@@ -26,8 +26,8 @@ LABEL org.opencontainers.image.source="https://github.com/Neverdecel/CodeRAG" \
 COPY --from=ghcr.io/astral-sh/uv:0.8.17@sha256:e4644cb5bd56fdc2c5ea3ee0525d9d21eed1603bccd6a21f887a938be7e85be1 /uv /uvx /usr/local/bin/
 
 WORKDIR /app
-# pyproject reads README.md and LICENSE-2.0.txt, so both are needed to build the wheel.
-COPY pyproject.toml README.md LICENSE-2.0.txt ./
+# pyproject reads README.md and LICENSE, so both are needed to build the wheel.
+COPY pyproject.toml README.md LICENSE ./
 COPY coderag ./coderag
 
 # Non-root runtime user; writable mount points for the index and the codebase.

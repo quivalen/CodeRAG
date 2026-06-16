@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
-from coderag.chunking import chunk_file
-from coderag.chunking.languages import detect_language
+import base64
+import signal
+import warnings
+
+import pytest
+
+from coderag.chunking import chunk_file, treesitter
+from coderag.chunking.languages import TREE_SITTER_LANGUAGES, detect_language
 from coderag.config import Config
 
 CFG = Config(provider="fake", window_lines=10, window_overlap=2, max_chunk_lines=50)
@@ -119,3 +125,41 @@ def test_unknown_language_uses_windows():
 
 def test_empty_file_yields_nothing():
     assert chunk_file("   \n  \n", "python", CFG) == []
+
+
+# A ~180-byte input the chunker fuzzer (fuzz/fuzz_chunk_file.py) found: mostly
+# newlines with a few stray tokens, which drove the tree-sitter TypeScript grammar's
+# error-recovery super-linear (a multi-second parse that ballooned RSS past 2 GB).
+# The chunker must bound the parse and degrade to line windows, never hang.
+_FUZZED_PATHOLOGICAL_TS = base64.b64decode(
+    "FgoKCgoKGgoKCgoKCgoKCgoKCAoKCgoKCgoKCgoKCgoKCnwKMgoKCgoKCigKCgoKCgoKCgoKCgoKCgoK"
+    "CgoKCgoKCgoKCn9/CiVbCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgp9dVQKCgoKCgoKFAoKCgoKCgoKCgoK"
+    "CgoKCgoKCgoKChEWCgoKCgoKCgoKCgoKCiUKCmAKCgotCgoKCgoKCgoKCgoKCgoKCgoKdXV1aHV1dQ=="
+).decode("utf-8")
+
+
+def test_treesitter_parsers_carry_a_parse_time_budget():
+    for language in sorted(TREE_SITTER_LANGUAGES):
+        parser = treesitter._parser(language)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            assert parser.timeout_micros == treesitter._PARSE_TIMEOUT_MICROS
+
+
+@pytest.mark.skipif(
+    not hasattr(signal, "SIGALRM"), reason="needs SIGALRM to bound a potential hang"
+)
+def test_pathological_treesitter_input_degrades_to_windows():
+    def _bail(signum, frame):
+        raise TimeoutError("chunk_file did not bound the tree-sitter parse")
+
+    prev = signal.signal(signal.SIGALRM, _bail)
+    signal.alarm(8)  # parse budget is ~2s; this only fires if the guard regresses
+    try:
+        chunks = chunk_file(_FUZZED_PATHOLOGICAL_TS, "typescript", CFG)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, prev)
+
+    assert isinstance(chunks, list)
+    assert all(c.kind == "window" for c in chunks)

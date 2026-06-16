@@ -5,6 +5,7 @@ name: Security
 #   - pip-audit:  scans resolved Python dependencies for known CVEs (PyPI advisories).
 #   - gitleaks:   scans the repo / PR diff for committed secrets, even without a
 #                 developer running the local pre-commit hook.
+#   - bandit:     Python-specific static security analysis (SAST) of the package.
 on:
   push:
     branches: [main, master, develop]
@@ -56,3 +57,21 @@ jobs:
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  bandit:
+    name: bandit (Python SAST)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Set up uv (provides uvx for bandit)
+        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        with:
+          python-version: "3.12"
+
+      # Static security analysis of the package source — a Python-focused second
+      # opinion alongside CodeQL. Gates on MEDIUM+ severity findings; known false
+      # positives are annotated inline with `# nosec <id>` + a justification.
+      - name: Run bandit
+        run: uvx bandit -r coderag -ll
