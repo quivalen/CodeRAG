@@ -65,7 +65,9 @@ class FaissVectorIndex:
                 index = faiss.read_index(str(path))
                 kind = meta_path.read_text().strip() or "flat"
                 if kind == "ivf":
-                    index.nprobe = config.ivf_nprobe
+                    # read_index returns a base Index; reach the IVF sub-index to set
+                    # the search-time nprobe (the attribute lives on IndexIVF).
+                    faiss.extract_index_ivf(index).nprobe = config.ivf_nprobe
                 return cls(index, kind, config, dim)
             except Exception as exc:  # pragma: no cover - corrupt cache
                 logger.warning("Failed to load FAISS index (%s); starting empty.", exc)
