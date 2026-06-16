@@ -37,7 +37,9 @@ RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin coderag \
 
 # ---------- HTTP/REST API image ----------
 FROM base AS server
-RUN uv pip install --system --no-cache ".[server]"
+# Include the LLM answer backends (openai covers self-hosted OpenAI-compatible
+# servers like Ollama/vLLM too) so `--answer` works out of the box.
+RUN uv pip install --system --no-cache ".[server,openai,anthropic]"
 USER coderag
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
@@ -47,7 +49,9 @@ CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
 
 # ---------- Streamlit UI image ----------
 FROM base AS ui
-RUN uv pip install --system --no-cache ".[ui]"
+# Include the LLM answer backends (openai covers self-hosted OpenAI-compatible
+# servers like Ollama/vLLM too) so the UI's "Generate LLM answer" works.
+RUN uv pip install --system --no-cache ".[ui,openai,anthropic]"
 # `coderag ui` shells out to `streamlit run`; configure the server via env vars.
 ENV STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
     STREAMLIT_SERVER_PORT=8501 \

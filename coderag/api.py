@@ -170,6 +170,12 @@ class CodeRAG:
             "model": self.provider.model_id,
             "embedding_dim": self.provider.dim,
             "llm_provider": self.config.llm_provider,
+            "chat_model": (
+                self.config.anthropic_model
+                if self.config.llm_provider == "anthropic"
+                else self.config.chat_model
+            ),
+            "llm_base_url": self.config.openai_base_url or "",
             "index_type": self.vectors.kind,
             "store_dir": str(self.config.store_dir),
             "watched_dir": str(self.config.watched_dir),

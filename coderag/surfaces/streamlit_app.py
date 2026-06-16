@@ -48,8 +48,14 @@ def main() -> None:
             status = cr.status()
             st.metric("Files", status["total_files"])
             st.metric("Chunks", status["total_chunks"])
-            st.write(f"**Model:** `{status['model']}`")
+            st.write(f"**Embedding:** `{status['model']}`")
             st.write(f"**Index:** `{status['index_type']}`")
+            answer_model = status.get("chat_model") or "—"
+            st.write(
+                f"**Answer:** `{status.get('llm_provider', '?')}` · `{answer_model}`"
+            )
+            if status.get("llm_base_url"):
+                st.write(f"**LLM endpoint:** `{status['llm_base_url']}`")
             st.write(f"**Root:** `{status['watched_dir']}`")
         except Exception as exc:  # noqa: BLE001
             st.error(f"Could not read index: {exc}")
@@ -79,7 +85,7 @@ def main() -> None:
         st.subheader("Answer")
         try:
             st.write_stream(stream_answer(cr, query, top_k))
-        except RuntimeError as exc:
+        except Exception as exc:  # noqa: BLE001 - never let an answer error crash the page
             st.info(f"LLM answer unavailable: {exc}")
 
     st.subheader(f"{len(hits)} results")
