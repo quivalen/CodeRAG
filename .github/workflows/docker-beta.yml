@@ -76,9 +76,13 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          # ignore-error keeps a transient GHA cache-export blip ("error writing
-          # layer blob: not_found") from failing a build whose image already pushed.
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }},ignore-error=true
+          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache${{ matrix.suffix }}
+          # Registry-backed build cache (stored as a GHCR tag) instead of type=gha,
+          # which intermittently fails the whole build on export with "error writing
+          # layer blob: not_found" — and does so even with ignore-error=true, because
+          # the runner's buildkit doesn't honor it for that error class. Only write the
+          # cache when authenticated to GHCR (i.e. not on PRs); this also removes the
+          # cache-export step that was failing the push-to-master builds.
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=registry,ref={0}:buildcache{1},mode=max,image-manifest=true,oci-mediatypes=true', env.IMAGE_NAME, matrix.suffix) || '' }}
           provenance: ${{ github.event_name != 'pull_request' }}
           sbom: ${{ github.event_name != 'pull_request' }}
