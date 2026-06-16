@@ -52,10 +52,14 @@ The same commands CI runs:
 ```bash
 pytest -m "not integration"   # fast & offline — uses the deterministic fake embedder
 pytest -m integration         # exercises the real fastembed model (downloads once)
-black --check . && isort --check-only .
-flake8 coderag tests          # config in .flake8 (max-line-length 100)
+ruff check .                  # lint + import sort (replaces flake8 + isort)
+ruff format --check .         # formatting (replaces black)
 mypy coderag
 ```
+
+CI additionally installs with [uv](https://github.com/astral-sh/uv), reports coverage
+(`pytest --cov=coderag`) in the run summary, builds the package (`uv build` + `twine
+check`), and runs the `integration` suite on a daily schedule.
 
 Tests never hit the network or download a model unless marked `integration`. Use the
 `config`/`repo`/`write` fixtures in `tests/conftest.py` (they default to the `fake` provider).
@@ -73,5 +77,5 @@ Tests never hit the network or download a model unless marked `integration`. Use
 ## Conventions
 
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`).
-- Black (88-col code) + isort (black profile); flake8 allows up to 100 cols for prose.
+- ruff for format + lint + import sort (88-col code; line length is formatter-owned).
 - Typed signatures and concise docstrings on public functions.

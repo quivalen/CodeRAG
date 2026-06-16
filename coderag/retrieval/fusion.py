@@ -20,7 +20,7 @@ def reciprocal_rank_fusion(
     if weights is None:
         weights = [1.0] * len(ranked_lists)
     scores: dict[int, float] = defaultdict(float)
-    for ranked, weight in zip(ranked_lists, weights):
+    for ranked, weight in zip(ranked_lists, weights, strict=False):
         for rank, item_id in enumerate(ranked):
             scores[item_id] += weight * (1.0 / (k + rank + 1))
     return sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))

@@ -39,7 +39,7 @@ class HybridSearcher:
         dense_ids, dense_scores = self.vectors.search(qvec, fetch_k)
         similarity: Dict[int, float] = {
             int(i): float(max(0.0, min(1.0, s)))
-            for i, s in zip(dense_ids, dense_scores)
+            for i, s in zip(dense_ids, dense_scores, strict=False)
         }
         dense_ranked = [int(i) for i in dense_ids]
 

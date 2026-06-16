@@ -17,10 +17,10 @@
 - Install: `pip install -e ".[dev,server,openai]"` (extras: `server`, `ui`, `openai`).
 - Use it: `coderag index`, `coderag search "QUERY"`, `coderag watch`, `coderag serve`, `coderag ui`, `coderag status`.
 - Tests: `pytest -m "not integration"` (fast/offline) or `pytest -m integration` (real fastembed).
-- Quality: `black --check . && isort --check-only . && flake8 coderag tests && mypy coderag`.
+- Quality: `ruff check . && ruff format --check . && mypy coderag` (ruff = lint + import-sort + format).
 
 ## Coding Style & Naming Conventions
-- Black (88-col code), isort profile "black". flake8 config in `.flake8` allows up to 100 cols (prose slack).
+- ruff handles format + lint + import sort (88-col code; config in `pyproject.toml`). Line length is formatter-owned.
 - Typing: mypy (py311 target). Prefer typed signatures and concise docstrings.
 - Indentation: 4 spaces. `snake_case` functions/files, `PascalCase` classes, `UPPER_SNAKE` constants.
 - First-party module is `coderag`; surfaces must stay thin — no engine logic in `surfaces/`.

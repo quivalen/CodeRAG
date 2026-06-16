@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Keep GitHub Actions pinned versions fresh; one grouped PR per week.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

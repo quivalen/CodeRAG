@@ -167,7 +167,7 @@ class SQLiteStore:
         ids: List[int] = []
         now = time.time()
         with self._lock:
-            for chunk, vec in zip(chunks, vectors):
+            for chunk, vec in zip(chunks, vectors, strict=False):
                 blob = np.asarray(vec, dtype="float32").tobytes()
                 cur = self._conn.execute(
                     "INSERT INTO chunks(file_id, symbol, kind, start_line, end_line, "

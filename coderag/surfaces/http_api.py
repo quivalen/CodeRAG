@@ -60,7 +60,7 @@ def create_app(cr: "CodeRAG"):
         try:
             content = cr.get_file(path, start_line, end_line)
         except (ValueError, FileNotFoundError) as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"path": path, "content": content}
 
     return app

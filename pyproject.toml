@@ -40,9 +40,7 @@ openai = [
     "openai>=1.44,<2",
 ]
 dev = [
-    "black>=24.8",
-    "flake8>=7.1",
-    "isort>=5.13",
+    "ruff>=0.6",
     "mypy>=1.11",
     "pre-commit>=3.7",
     "pytest>=8.3",
@@ -65,30 +63,21 @@ addopts = "-q"
 # bare `pytest` invocation (not just `python -m pytest`).
 pythonpath = ["."]
 
-[tool.black]
+[tool.ruff]
 line-length = 88
-target-version = ['py311']
-include = '\.pyi?$'
-extend-exclude = '''
-/(
-    # directories
-    \.eggs
-  | \.git
-  | \.mypy_cache
-  | \.tox
-  | \.venv
-  | venv
-  | build
-  | dist
-  | env
-)/
-'''
+target-version = "py311"
+extend-exclude = ["build", "dist", "venv", ".venv", "env"]
 
-[tool.isort]
-profile = "black"
-multi_line_output = 3
-line_length = 88
-known_first_party = ["coderag"]
+[tool.ruff.lint]
+# pycodestyle (E/W) + pyflakes (F) + flake8-bugbear (B) + isort (I).
+# Replaces the former black + isort + flake8 + flake8-bugbear stack.
+select = ["E", "W", "F", "B", "I"]
+# E203 and line length (E501) are owned by the formatter; don't double-enforce
+# line width on prose/docstrings (the formatter already wraps code at 88).
+ignore = ["E203", "E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["coderag"]
 
 [tool.mypy]
 python_version = "3.11"

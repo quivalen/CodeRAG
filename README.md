@@ -152,7 +152,7 @@ pip install -e ".[dev,server,openai]"
 
 pytest -m "not integration"     # fast, offline (uses a deterministic fake embedder)
 pytest -m integration           # exercises the real local model (downloads once)
-black --check . && isort --check-only . && flake8 coderag tests && mypy coderag
+ruff check . && ruff format --check . && mypy coderag   # ruff = lint + import-sort + format
 ```
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) and [AGENTS.md](AGENTS.md) for architecture and

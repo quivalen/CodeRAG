@@ -8,6 +8,14 @@ build/
 dist/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+
+# Coverage output
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+coverage.txt
 
 # Ignore virtual environment directories
 .venv/

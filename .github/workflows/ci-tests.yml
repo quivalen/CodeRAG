@@ -5,16 +5,25 @@ on:
     branches: [main, master, develop]
   pull_request:
     branches: [main, master, develop]
-  schedule:
-    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+# Least privilege: this workflow only needs to read the repo.
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same ref (saves minutes on rapid pushes).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   quality-and-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
@@ -24,29 +33,47 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache pip
-        uses: actions/cache@v4
+      - name: Set up uv (fast installs + cache)
+        uses: astral-sh/setup-uv@v5
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-py${{ matrix.python-version }}-pip-${{ hashFiles('pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-py${{ matrix.python-version }}-pip-
+          enable-cache: true
 
       - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev,server,openai]"
+        run: uv pip install --system -e ".[dev,server,openai]"
 
-      - name: Format check (black, isort)
-        run: |
-          black --check .
-          isort --check-only .
+      - name: Lint (ruff)
+        run: ruff check .
 
-      - name: Lint (flake8)
-        run: flake8 coderag tests
+      - name: Format check (ruff)
+        run: ruff format --check .
 
       - name: Type check (mypy)
         run: mypy coderag
 
-      - name: Tests (offline — no model downloads, no network)
-        run: pytest -m "not integration"
+      - name: Tests + coverage (offline — no model downloads, no network)
+        run: |
+          pytest -m "not integration" --cov=coderag --cov-report=term-missing | tee coverage.txt
+          {
+            echo "### Coverage — Python ${{ matrix.python-version }}"
+            echo '```'
+            tail -n 40 coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build & check package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist + wheel
+        run: uv build
+
+      - name: Validate package metadata (twine check)
+        run: uvx twine check dist/*
