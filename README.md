@@ -31,7 +31,7 @@ codebases**. Use it from the **CLI**, embed it as a **Python library**, self-hos
 - **Hybrid retrieval.** Dense vector search **+** BM25 keyword search, fused with Reciprocal Rank Fusion. Great at both "what does this *mean*" and exact-identifier lookups.
 - **Incremental & live.** Content-hashed indexing only re-embeds files that changed; a debounced watcher keeps the index current as you code. No duplicate or stale vectors.
 - **Built to scale.** Exact `Flat` search for small repos, automatic switch to approximate `IVF` past a threshold so it stays fast at 100k+ chunks.
-- **Four surfaces, one engine.** CLI · Python library · HTTP/REST · Streamlit UI — all thin wrappers over the same `CodeRAG` object.
+- **Four surfaces, one engine.** CLI · Python library · HTTP/REST · web UI — all thin wrappers over the same `CodeRAG` object.
 
 ## 🚀 Quick start
 
@@ -39,7 +39,7 @@ codebases**. Use it from the **CLI**, embed it as a **Python library**, self-hos
 pip install -e .            # core engine (local embeddings included)
 # optional extras:
 pip install -e ".[server]"     # HTTP/REST API
-pip install -e ".[ui]"         # Streamlit web UI
+pip install -e ".[ui]"         # built-in web UI (FastAPI + Jinja + Pygments)
 pip install -e ".[openai]"     # OpenAI (or self-hosted OpenAI-compatible) embeddings / answers
 pip install -e ".[anthropic]"  # Anthropic (Claude) LLM answers
 pip install -e ".[all]"        # everything above
@@ -107,9 +107,13 @@ Self-host it once and point any number of custom apps or teammates at a big shar
 
 ### Web UI  (`coderag ui`)
 
-Streamlit app: search box, retrieved chunks with `path:line` citations and similarity
-scores, a one-click **Reindex** button, and an optional streamed LLM answer (when an
-OpenAI/Anthropic key or a self-hosted endpoint is configured).
+A built-in, server-rendered web UI (FastAPI + Jinja, syntax highlighting via Pygments):
+a search box with language/kind/path filters, results with `path:line` citations and
+similarity scores, an in-browser **file viewer** (cited lines highlighted), a **file
+browser**, index status, a one-click **Reindex**, and an optional streamed LLM answer
+(when an OpenAI/Anthropic key or a self-hosted endpoint is configured). It is progressively
+enhanced — every page works with JavaScript disabled, and there's no CDN/runtime network
+dependency, so it stays local-first.
 
 ## 🐳 Docker (beta)
 
@@ -128,7 +132,7 @@ curl "localhost:8000/search?q=where%20is%20retry%20handled&k=5"
 ```
 
 ```bash
-# Streamlit UI on :8501
+# Web UI on :8501
 docker run --rm -p 8501:8501 \
   -v "$PWD:/workspace:ro" -v coderag-index:/data \
   ghcr.io/neverdecel/coderag:beta-ui
@@ -237,7 +241,7 @@ Apache License 2.0 — see [LICENSE](LICENSE-2.0.txt).
 
 [FAISS](https://github.com/facebookresearch/faiss) · [fastembed](https://github.com/qdrant/fastembed) ·
 [tree-sitter](https://tree-sitter.github.io/tree-sitter/) · [FastAPI](https://fastapi.tiangolo.com/) ·
-[Streamlit](https://streamlit.io/) · [watchdog](https://github.com/gorakhargosh/watchdog)
+[Jinja](https://jinja.palletsprojects.com/) · [Pygments](https://pygments.org/) · [watchdog](https://github.com/gorakhargosh/watchdog)
 
 ---
 

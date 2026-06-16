@@ -2,7 +2,7 @@ name: Docker (beta)
 
 # Build the container images on every PR (validation only, no push) and publish
 # the beta channel to GHCR on every push to master. Two images are built from one
-# Dockerfile: the HTTP API (:beta) and the Streamlit UI (:beta-ui).
+# Dockerfile: the HTTP API (:beta) and the web UI (:beta-ui).
 on:
   push:
     branches: [master]
@@ -53,7 +53,7 @@ jobs:
         include:
           - target: server   # HTTP/REST API
             suffix: ""
-          - target: ui        # Streamlit UI
+          - target: ui        # Web UI
             suffix: "-ui"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6

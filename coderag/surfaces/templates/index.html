@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="search" method="get" action="/">
+  <div class="search-row">
+    <input type="search" name="q" value="{{ q or '' }}"
+           placeholder="e.g. where is retry/backoff handled?" autofocus
+           aria-label="Search query">
+    <button type="submit">Search</button>
+  </div>
+  <details class="filters" {% if f_lang or f_kind or f_path %}open{% endif %}>
+    <summary>Filters &amp; options</summary>
+    <div class="filter-grid">
+      <label class="field">Results
+        <input type="number" name="k" min="1" max="{{ k_max or 50 }}" value="{{ k }}">
+      </label>
+      <label class="field">Path contains
+        <input type="text" name="path" value="{{ f_path or '' }}" placeholder="e.g. retrieval/">
+      </label>
+      <label class="field">Dense weight
+        <input type="number" name="dense" step="0.1" min="0" value="{{ dense }}">
+      </label>
+      <label class="field">Lexical weight
+        <input type="number" name="lexical" step="0.1" min="0" value="{{ lexical }}">
+      </label>
+      {% if languages %}
+      <fieldset class="field">
+        <legend>Language</legend>
+        {% for l in languages %}
+          <label class="chk"><input type="checkbox" name="lang" value="{{ l }}"
+            {{ 'checked' if l in f_lang }}> {{ l }}</label>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+      {% if kinds %}
+      <fieldset class="field">
+        <legend>Kind</legend>
+        {% for kd in kinds %}
+          <label class="chk"><input type="checkbox" name="kind" value="{{ kd }}"
+            {{ 'checked' if kd in f_kind }}> {{ kd }}</label>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+    </div>
+  </details>
+</form>
+
+{% if q %}
+  {% if hits %}
+    {% if llm_ok %}
+      <section class="answer-block">
+        <a class="btn answer-trigger" href="/answer?{{ answer_qs }}" data-stream="/answer?{{ answer_qs }}">
+          ✨ Generate answer
+        </a>
+        <pre id="answer" class="answer" hidden></pre>
+      </section>
+    {% endif %}
+    <h2 class="results-count">{{ hits | length }} result{{ '' if hits | length == 1 else 's' }}</h2>
+    {% include "_results.html" %}
+  {% else %}
+    <p class="empty">No results for <strong>{{ q }}</strong>. Try broader terms or relax the filters.</p>
+  {% endif %}
+{% else %}
+  {% include "_empty.html" %}
+{% endif %}
+{% endblock %}

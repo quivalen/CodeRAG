@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -113,25 +114,21 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_ui(args: argparse.Namespace) -> int:
-    import subprocess
-
-    app = Path(__file__).with_name("streamlit_app.py")
     try:
-        return subprocess.call(
-            ["streamlit", "run", str(app), "--", *_passthrough(args)]
-        )
-    except FileNotFoundError:
-        print("Streamlit is not installed. Install with: pip install 'coderag[ui]'")
+        from coderag.surfaces.webui import run_ui
+    except ImportError:
+        print("The web UI needs extra deps. Install with: pip install 'coderag[ui]'")
         return 1
+    cr = CodeRAG(_build_config(args))
+    host = args.host or os.getenv("CODERAG_UI_HOST") or "127.0.0.1"
+    port = args.port if args.port is not None else _env_port("CODERAG_UI_PORT", 8501)
+    run_ui(cr, host=host, port=port)
+    return 0
 
 
-def _passthrough(args: argparse.Namespace) -> List[str]:
-    out: List[str] = []
-    if getattr(args, "watched_dir", None):
-        out += ["--watched-dir", str(args.watched_dir)]
-    if getattr(args, "store_dir", None):
-        out += ["--store-dir", str(args.store_dir)]
-    return out
+def _env_port(key: str, default: int) -> int:
+    raw = os.getenv(key)
+    return int(raw) if raw and raw.isdigit() else default
 
 
 # --- parser ---
@@ -197,7 +194,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(p_serve)
     p_serve.set_defaults(func=cmd_serve)
 
-    p_ui = sub.add_parser("ui", help="Launch the Streamlit web UI.")
+    p_ui = sub.add_parser("ui", help="Launch the built-in web UI.")
+    p_ui.add_argument(
+        "--host",
+        default=None,
+        help="Bind address (default 127.0.0.1 / CODERAG_UI_HOST).",
+    )
+    p_ui.add_argument(
+        "--port", type=int, default=None, help="Port (default 8501 / CODERAG_UI_PORT)."
+    )
     _add_common(p_ui)
     p_ui.set_defaults(func=cmd_ui)
 

@@ -1,1 +1,1 @@
-"""User-facing surfaces: CLI, HTTP server, and Streamlit UI — all thin over the facade."""
+"""User-facing surfaces: CLI, HTTP server, and web UI — all thin over the facade."""

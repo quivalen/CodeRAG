@@ -38,9 +38,6 @@ node_modules/
 # Ignore Git directory
 .git/
 
-# Ignore Streamlit temporary files
-.streamlit/
-
 # Ignore logs and temporary files
 *.log
 *.tmp

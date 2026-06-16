@@ -54,7 +54,9 @@ spec:
               containerPort: {{ .Values.ui.containerPort }}
               protocol: TCP
           env:
-            - name: STREAMLIT_SERVER_PORT
+            - name: CODERAG_UI_HOST
+              value: "0.0.0.0"
+            - name: CODERAG_UI_PORT
               value: {{ .Values.ui.containerPort | quote }}
             - name: HOME
               value: /home/coderag
@@ -65,20 +67,20 @@ spec:
             {{- include "coderag.envFrom" . | nindent 12 }}
           startupProbe:
             httpGet:
-              path: /_stcore/health
+              path: /healthz
               port: http
             periodSeconds: {{ .Values.ui.startupProbe.periodSeconds }}
             failureThreshold: {{ .Values.ui.startupProbe.failureThreshold }}
           readinessProbe:
             httpGet:
-              path: /_stcore/health
+              path: /healthz
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
           livenessProbe:
             httpGet:
-              path: /_stcore/health
+              path: /healthz
               port: http
             periodSeconds: 30
             timeoutSeconds: 5

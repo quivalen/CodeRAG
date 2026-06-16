@@ -259,7 +259,7 @@ Pod volumes for a writer (server/ui). Call with (dict "ctx" . "component" "serve
   {{- end }}
 - name: tmp
   emptyDir: {}
-# Writable HOME so stray ~/.cache, ~/.config, and ~/.streamlit writes succeed under a
+# Writable HOME so stray ~/.cache and ~/.config writes succeed under a
 # read-only root filesystem (Kubernetes does not set HOME from the image's passwd entry).
 - name: home
   emptyDir: {}

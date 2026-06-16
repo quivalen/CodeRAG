@@ -43,7 +43,7 @@ Build the index once the server is ready:
 
 {{- if .Values.ui.enabled }}
 
-Web UI (Streamlit)
+Web UI
 ------------------
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "coderag.fullname" . }}-ui 8501:{{ .Values.ui.service.port }}
   # then open http://127.0.0.1:8501  (use the in-app "Reindex" button to build its index)

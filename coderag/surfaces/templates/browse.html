@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Browse · CodeRAG{% endblock %}
+{% block content %}
+<h2>Indexed files <span class="muted">({{ files | length }})</span></h2>
+<form class="browse-filter" method="get" action="/browse">
+  <input type="search" name="path" value="{{ f_path or '' }}" placeholder="filter by path…"
+         aria-label="Filter files by path">
+  <button type="submit">Filter</button>
+</form>
+{% if files %}
+  <ul class="files">
+    {% for f in files %}
+      <li><a href="/file?path={{ f | urlencode }}">{{ f }}</a></li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">No indexed files{% if f_path %} matching <strong>{{ f_path }}</strong>{% endif %}.</p>
+{% endif %}
+{% endblock %}

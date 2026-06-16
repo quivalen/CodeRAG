@@ -118,6 +118,22 @@ class SQLiteStore:
             rows = self._conn.execute("SELECT path FROM files").fetchall()
         return [r["path"] for r in rows]
 
+    def distinct_languages(self) -> List[str]:
+        """Languages present in the index, sorted — used to populate UI filters."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT language FROM chunks ORDER BY language"
+            ).fetchall()
+        return [r["language"] for r in rows]
+
+    def distinct_kinds(self) -> List[str]:
+        """Chunk kinds present in the index, sorted — used to populate UI filters."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT kind FROM chunks ORDER BY kind"
+            ).fetchall()
+        return [r["kind"] for r in rows]
+
     def upsert_file(
         self, path: str, language: str, content_hash: str, mtime: float
     ) -> int:

@@ -30,7 +30,7 @@ coderag/
 │   ├── sqlite_store.py #   files/chunks/vectors + FTS5 lexical search
 │   └── vector_index.py #   FaissVectorIndex: Flat (exact) / IVF (scale)
 ├── retrieval/          # Hybrid search: dense + BM25, fused with RRF
-└── surfaces/           # cli.py · http_api.py (FastAPI) · streamlit_app.py
+└── surfaces/           # cli.py · http_api.py (FastAPI) · webui.py
 ```
 
 ### Design invariants (don't break these)

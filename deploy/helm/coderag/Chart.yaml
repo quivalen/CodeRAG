@@ -2,7 +2,7 @@ apiVersion: v2
 name: coderag
 description: >-
   Standalone, local-first semantic code-search engine. Self-host the HTTP/REST
-  API (and optional Streamlit UI) on Kubernetes with a persistent index, a git
+  API (and optional web UI) on Kubernetes with a persistent index, a git
   workspace, and scheduled re-indexing.
 type: application
 

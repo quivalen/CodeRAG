@@ -2,7 +2,7 @@
 
 # CodeRAG container images — two build targets share one base:
 #   docker build --target server -t coderag    .   # HTTP/REST API  (port 8000)
-#   docker build --target ui     -t coderag-ui .   # Streamlit UI    (port 8501)
+#   docker build --target ui     -t coderag-ui .   # Web UI          (port 8501)
 # Published to GHCR as :beta / :beta-ui by .github/workflows/docker-beta.yml.
 
 ARG PYTHON_VERSION=3.12
@@ -47,18 +47,16 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 ENTRYPOINT ["coderag"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
 
-# ---------- Streamlit UI image ----------
+# ---------- Web UI image ----------
 FROM base AS ui
 # Include the LLM answer backends (openai covers self-hosted OpenAI-compatible
 # servers like Ollama/vLLM too) so the UI's "Generate LLM answer" works.
 RUN uv pip install --system --no-cache ".[ui,openai,anthropic]"
-# `coderag ui` shells out to `streamlit run`; configure the server via env vars.
-ENV STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
-    STREAMLIT_SERVER_PORT=8501 \
-    STREAMLIT_SERVER_HEADLESS=true \
-    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+# `coderag ui` serves the FastAPI/Jinja UI via uvicorn; host/port come from env.
+ENV CODERAG_UI_HOST=0.0.0.0 \
+    CODERAG_UI_PORT=8501
 USER coderag
 EXPOSE 8501
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["python", "-c", "import sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:8501/_stcore/health').status==200 else 1)"]
+  CMD ["python", "-c", "import sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:8501/healthz').status==200 else 1)"]
 CMD ["coderag", "ui"]

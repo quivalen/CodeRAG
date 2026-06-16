@@ -34,7 +34,10 @@ server = [
     "uvicorn[standard]>=0.29,<1",
 ]
 ui = [
-    "streamlit>=1.38,<2",
+    "fastapi>=0.110,<1",
+    "uvicorn[standard]>=0.29,<1",
+    "jinja2>=3.1,<4",
+    "pygments>=2.17,<3",
 ]
 openai = [
     "openai>=1.44,<2",
@@ -45,7 +48,8 @@ anthropic = [
 all = [
     "fastapi>=0.110,<1",
     "uvicorn[standard]>=0.29,<1",
-    "streamlit>=1.38,<2",
+    "jinja2>=3.1,<4",
+    "pygments>=2.17,<3",
     "openai>=1.44,<2",
     "anthropic>=0.40,<1",
 ]
@@ -63,6 +67,10 @@ coderag = "coderag.surfaces.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["coderag*"]
+
+[tool.setuptools.package-data]
+# Ship the web UI's templates and static assets inside the wheel.
+"coderag.surfaces" = ["templates/*.html", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]
 markers = [

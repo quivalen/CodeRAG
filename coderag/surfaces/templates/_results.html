@@ -1,0 +1,13 @@
+<ul class="results">
+  {% for h in hits %}
+    <li class="hit">
+      <div class="hit-head">
+        <a class="loc" href="/file?path={{ h.path_q }}&start={{ h.start_line }}&end={{ h.end_line }}#L-{{ h.start_line }}">{{ h.location }}</a>
+        {% if h.symbol %}<span class="sym">{{ h.symbol }}</span>{% endif %}
+        <span class="kind">{{ h.kind }}</span>
+        <span class="sim" style="--sim: {{ h.similarity }}" title="cosine similarity">{{ "%.2f" | format(h.similarity) }}</span>
+      </div>
+      <div class="code">{{ h.code_html | safe }}</div>
+    </li>
+  {% endfor %}
+</ul>

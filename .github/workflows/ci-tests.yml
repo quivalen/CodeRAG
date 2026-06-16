@@ -39,7 +39,7 @@ jobs:
           enable-cache: true
 
       - name: Install
-        run: uv pip install --system -e ".[dev,server,openai]"
+        run: uv pip install --system -e ".[dev,server,ui,openai]"
 
       - name: Lint (ruff)
         run: ruff check .

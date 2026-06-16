@@ -1,7 +1,7 @@
 # ☸️ Deploying CodeRAG on Kubernetes
 
 A Helm chart that self-hosts the CodeRAG **HTTP/REST API** (and, optionally, the
-**Streamlit UI**) on any Kubernetes cluster, with a persistent index, a git-sourced
+**web UI**) on any Kubernetes cluster, with a persistent index, a git-sourced
 workspace, scheduled re-indexing, and sensible security defaults.
 
 > **Don't use Helm?** Every example below works with plain `kubectl` too — just pipe
@@ -142,7 +142,7 @@ Full list with comments: [`values.yaml`](helm/coderag/values.yaml). The most-use
 | `server.service.type` | `ClusterIP` | `ClusterIP` · `NodePort` · `LoadBalancer`. |
 | `index.initJob.enabled` | `true` | Build the index automatically on install/upgrade. |
 | `index.cronjob.enabled` | `false` | Recurring reindex (`index.cronjob.schedule`). |
-| `ui.enabled` | `false` | Also deploy the Streamlit UI (independent instance). |
+| `ui.enabled` | `false` | Also deploy the web UI (independent instance). |
 | `ingress.enabled` | `false` | Expose via an Ingress (**add TLS + auth** — the API has none). |
 | `resources` (`server.*`, `ui.*`) | see values | CPU/memory requests & limits. |
 

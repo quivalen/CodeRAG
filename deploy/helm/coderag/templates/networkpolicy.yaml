@@ -34,7 +34,7 @@ spec:
               {{- include "coderag.selectorLabels" . | nindent 14 }}
               app.kubernetes.io/component: reindex
         {{- if .Values.ui.enabled }}
-        # The Streamlit UI (when deployed) may query the server's API.
+        # The web UI (when deployed) may query the server's API.
         - podSelector:
             matchLabels:
               {{- include "coderag.selectorLabels" . | nindent 14 }}
