@@ -77,6 +77,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          # ignore-error keeps a transient GHA cache-export blip ("error writing
+          # layer blob: not_found") from failing a build whose image already pushed.
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }},ignore-error=true
           provenance: ${{ github.event_name != 'pull_request' }}
           sbom: ${{ github.event_name != 'pull_request' }}
