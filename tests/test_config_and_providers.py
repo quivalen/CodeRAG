@@ -55,6 +55,20 @@ def test_cors_origins_parsed_from_env(monkeypatch):
     assert cfg.cors_origins == ("https://a.example", "https://b.example")
 
 
+def test_demo_mode_defaults_off_and_parses_from_env(monkeypatch):
+    assert Config().demo_mode is False
+    monkeypatch.setenv("CODERAG_DEMO_MODE", "true")
+    monkeypatch.setenv("CODERAG_DEMO_MAX_ANSWERS", "3")
+    monkeypatch.setenv("CODERAG_DEMO_COOLDOWN_SECONDS", "15")
+    cfg = Config.from_env()
+    assert cfg.demo_mode is True
+    assert cfg.demo_max_answers == 3
+    assert cfg.demo_cooldown_seconds == 15
+    # Non-truthy strings keep it off.
+    monkeypatch.setenv("CODERAG_DEMO_MODE", "off")
+    assert Config.from_env().demo_mode is False
+
+
 def test_fake_provider_conforms_to_protocol():
     provider = get_provider(Config(provider="fake"))
     assert isinstance(provider, EmbeddingProvider)

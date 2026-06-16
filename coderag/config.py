@@ -72,6 +72,13 @@ def _env_float(key: str, default: float) -> float:
         return default
 
 
+def _env_bool(key: str, default: bool) -> bool:
+    raw = os.getenv(key)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 def _env_path(key: str, default: Path) -> Path:
     raw = os.getenv(key)
     if raw is None or not raw.strip():
@@ -152,6 +159,15 @@ class Config:
     # wildcard lets any website the user visits exfiltrate them via the browser.
     cors_origins: Tuple[str, ...] = ()
 
+    # --- Demo mode (public, untrusted UI) ---
+    # When on, the Streamlit UI shows a notice, hides the Reindex button, and limits
+    # LLM answers per browser session. The per-session limit is soft (session-state
+    # based); pair it with an Ollama concurrency cap (OLLAMA_NUM_PARALLEL) for a hard
+    # GPU backstop. Also lower CODERAG_ANSWER_MAX_TOKENS to keep each answer cheap.
+    demo_mode: bool = False
+    demo_max_answers: int = 5  # LLM answers allowed per browser session
+    demo_cooldown_seconds: int = 20  # minimum seconds between answers in a session
+
     @property
     def db_path(self) -> Path:
         return self.store_dir / "coderag.db"
@@ -197,6 +213,11 @@ class Config:
             ),
             api_key=os.getenv("CODERAG_API_KEY"),
             cors_origins=_env_tuple("CODERAG_CORS_ORIGINS", cls.cors_origins),
+            demo_mode=_env_bool("CODERAG_DEMO_MODE", cls.demo_mode),
+            demo_max_answers=_env_int("CODERAG_DEMO_MAX_ANSWERS", cls.demo_max_answers),
+            demo_cooldown_seconds=_env_int(
+                "CODERAG_DEMO_COOLDOWN_SECONDS", cls.demo_cooldown_seconds
+            ),
         )
         if overrides:
             base = base.with_overrides(**overrides)
