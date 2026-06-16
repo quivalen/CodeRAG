@@ -1,9 +1,26 @@
 // Progressive enhancement only — every page works with this file absent.
-// 1) Stream the LLM answer inline instead of navigating to the plain-text endpoint.
-// 2) Press "/" to focus the search box.
+// 1) Light/dark theme toggle (persisted; the initial theme is set in base.html).
+// 2) Stream the LLM answer inline instead of navigating to the plain-text endpoint.
+// 3) Press "/" to focus the search box.
 
 (function () {
   "use strict";
+
+  var root = document.documentElement;
+
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    try {
+      localStorage.setItem("coderag-theme", theme);
+    } catch (e) {}
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#0b1322" : "#ffffff");
+  }
+
+  document.addEventListener("click", function (event) {
+    if (!event.target.closest("[data-theme-toggle]")) return;
+    setTheme(root.dataset.theme === "dark" ? "light" : "dark");
+  });
 
   document.addEventListener("click", async function (event) {
     const trigger = event.target.closest("[data-stream]");
@@ -14,6 +31,7 @@
     if (!out) return;
     out.hidden = false;
     out.textContent = "";
+    out.classList.add("loading");
     trigger.classList.add("loading");
 
     try {
@@ -34,6 +52,7 @@
     } catch (err) {
       out.textContent += "\n[stream error: " + err + "]";
     } finally {
+      out.classList.remove("loading");
       trigger.classList.remove("loading");
     }
   });

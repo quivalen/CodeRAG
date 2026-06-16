@@ -45,8 +45,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BASE_DIR = Path(__file__).parent
-# A light Pygments theme; chrome colours live in static/app.css.
-_PYGMENTS_STYLE = "default"
+# Pygments themes for code highlighting. Light is the default; the dark theme is
+# emitted scoped under [data-theme="dark"] so it follows the UI's theme toggle.
+# Chrome colours live in static/app.css.
+_PYGMENTS_LIGHT = "default"
+_PYGMENTS_DARK = "github-dark"
 # Cookie that ties a browser to its (soft) demo-mode answer quota.
 _DEMO_COOKIE = "coderag_demo"
 
@@ -134,7 +137,7 @@ def _llm_status(config: "Config") -> Tuple[bool, str]:
         # The "openai" provider is also the client for any OpenAI-compatible server
         # (Ollama, vLLM, LM Studio, …). When a custom base URL is set, it's not OpenAI
         # itself, so don't claim it is — the endpoint URL is shown alongside this label.
-        compatible = bool(base_url) and "api.openai.com" not in base_url
+        compatible = base_url is not None and "api.openai.com" not in base_url
         name = "OpenAI-compatible" if compatible else "OpenAI"
         return ok, f"{name} · {config.chat_model}"
     if provider == "anthropic":
@@ -215,7 +218,16 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
     from fastapi.templating import Jinja2Templates
 
     templates = Jinja2Templates(directory=str(_BASE_DIR / "templates"))
-    pygments_css = HtmlFormatter(style=_PYGMENTS_STYLE).get_style_defs(".highlight")
+    # Light theme is the default cascade; the dark theme overrides it only when the
+    # document carries data-theme="dark" (set by the UI's theme toggle / system pref).
+    pygments_css = "\n".join(
+        (
+            HtmlFormatter(style=_PYGMENTS_LIGHT).get_style_defs(".highlight"),
+            HtmlFormatter(style=_PYGMENTS_DARK).get_style_defs(
+                '[data-theme="dark"] .highlight'
+            ),
+        )
+    )
     # Serialize reindexing so concurrent clicks can't race the single-writer store.
     index_lock = threading.Lock()
 

@@ -142,10 +142,10 @@ def _demo_client(tmp_path, *, max_answers=2, cooldown=0):
 
 def test_demo_mode_banner_caps_and_hidden_reindex(tmp_path):
     cr, client = _demo_client(tmp_path)
-    r = client.get("/")
+    r = client.get("/", params={"q": "authenticate"})
     assert "Demo mode" in r.text
     assert 'action="/reindex"' not in r.text  # reindex hidden in the public demo
-    assert 'max="8"' in r.text  # results capped at 8
+    assert 'max="8"' in r.text  # results capped (k control on the search view) at 8
     # POST /reindex is a no-op in demo mode: it redirects and does not index.
     n0 = cr.store.total_chunks()
     rr = client.post("/reindex", follow_redirects=False)

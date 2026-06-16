@@ -5,18 +5,23 @@
     <div><dt>Chunks</dt><dd>{{ status.total_chunks }}</dd></div>
     <div><dt>Vectors</dt><dd>{{ status.vectors }}</dd></div>
   </dl>
-  <p class="muted">Model <code>{{ status.model }}</code></p>
-  <p class="muted">Index <code>{{ status.index_type }}</code></p>
-  <p class="muted" title="{{ status.watched_dir }}">Root <code>{{ status.watched_dir }}</code></p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Model</span><span class="v">{{ status.model }}</span></div>
+    <div class="meta-row"><span class="k">Index</span><span class="v">{{ status.index_type }}</span></div>
+    <div class="meta-row" title="{{ status.watched_dir }}"><span class="k">Root</span><span class="v">{{ status.watched_dir }}</span></div>
+  </div>
 {% else %}
   <p class="error">Index unavailable — check the server logs.</p>
 {% endif %}
 {% if not demo %}
 <form method="post" action="/reindex" class="reindex">
-  <button type="submit">↻ Reindex</button>
+  <button type="submit" class="btn">↻ Reindex</button>
 </form>
 {% endif %}
-<p class="muted small">
-  Answers: {% if llm_ok %}<span class="ok">{{ llm_label }}</span>{% else %}<span class="off">not configured</span>{% endif %}
-</p>
-{% if llm_base_url %}<p class="muted small" title="{{ llm_base_url }}">Endpoint <code>{{ llm_base_url }}</code></p>{% endif %}
+<div class="sidebar-foot">
+  <div class="meta-row">
+    <span class="k">Answers</span>
+    <span class="v">{% if llm_ok %}<span class="ok">{{ llm_label }}</span>{% else %}<span class="off">not configured</span>{% endif %}</span>
+  </div>
+  {% if llm_base_url %}<div class="meta-row" title="{{ llm_base_url }}"><span class="k">Endpoint</span><span class="v">{{ llm_base_url }}</span></div>{% endif %}
+</div>

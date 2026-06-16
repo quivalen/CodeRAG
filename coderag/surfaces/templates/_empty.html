@@ -1,14 +1,9 @@
-<div class="empty-state">
-  {% if status and status.total_chunks == 0 %}
-    <p class="warn">The index is empty. Click <strong>↻ Reindex</strong> in the sidebar to build it,
-      then search by meaning — not just keywords.</p>
-  {% else %}
-    <p class="lead">Search your codebase by meaning, not just keywords.</p>
-  {% endif %}
-  <p class="muted">Try one of these:</p>
-  <ul class="examples">
-    {% for ex in examples %}
-      <li><a href="/?q={{ ex | urlencode }}">{{ ex }}</a></li>
-    {% endfor %}
-  </ul>
-</div>
+{% if status and status.total_chunks == 0 %}
+  <div class="notice notice-warn">The index is empty — click <strong>Reindex</strong> in the sidebar to build it.</div>
+{% endif %}
+<p class="examples-label">Try one of these</p>
+<ul class="examples">
+  {% for ex in examples %}
+    <li><a href="/?q={{ ex | urlencode }}">{{ ex }}</a></li>
+  {% endfor %}
+</ul>

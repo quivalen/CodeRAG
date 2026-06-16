@@ -5,7 +5,10 @@
         <a class="loc" href="/file?path={{ h.path_q }}&start={{ h.start_line }}&end={{ h.end_line }}#L-{{ h.start_line }}">{{ h.location }}</a>
         {% if h.symbol %}<span class="sym">{{ h.symbol }}</span>{% endif %}
         <span class="kind">{{ h.kind }}</span>
-        <span class="sim" style="--sim: {{ h.similarity }}" title="cosine similarity">{{ "%.2f" | format(h.similarity) }}</span>
+        <span class="sim" style="--sim: {{ h.similarity }}" title="similarity {{ '%.2f' | format(h.similarity) }}">
+          <span class="sim-track"><span class="sim-fill"></span></span>
+          <span class="sim-val">{{ '%.2f' | format(h.similarity) }}</span>
+        </span>
       </div>
       <div class="code">{{ h.code_html | safe }}</div>
     </li>

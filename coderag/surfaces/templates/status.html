@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Status · CodeRAG{% endblock %}
 {% block content %}
-<h2>Status</h2>
+<div class="page-head"><h2>Status</h2></div>
 {% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
 {% if status_items %}
   <table class="status">
@@ -27,7 +27,7 @@
 {% if demo %}
 <p class="muted">Disabled in demo mode.</p>
 {% else %}
-<form method="post" action="/reindex"><button type="submit">↻ Reindex now</button></form>
+<form method="post" action="/reindex"><button type="submit" class="btn">↻ Reindex now</button></form>
 <p class="muted small">Embedding provider/model is configured via <code>CODERAG_*</code> env vars
   or <code>.env</code>; a model change triggers a full rebuild on the next index.</p>
 {% endif %}
