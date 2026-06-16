@@ -34,6 +34,9 @@ class CodeRAG:
         self._vectors: Optional["FaissVectorIndex"] = None
         self._indexer: Optional["Indexer"] = None
         self._searcher: Optional["HybridSearcher"] = None
+        # Set when the store's embedding model/dim changed and the FAISS cache must
+        # be rebuilt from scratch (consumed when the vector index is first opened).
+        self._rebuild_required: bool = False
 
     # --- lazily constructed collaborators ---
 
@@ -52,7 +55,11 @@ class CodeRAG:
 
             self.config.store_dir.mkdir(parents=True, exist_ok=True)
             self._store = SQLiteStore(self.config.db_path)
-            self._store.bootstrap(self.provider.dim, self.provider.model_id)
+            # bootstrap() returns True when the embedding model/dim changed and the
+            # store was cleared — the vector cache must then be fully rebuilt.
+            self._rebuild_required = self._store.bootstrap(
+                self.provider.dim, self.provider.model_id
+            )
         return self._store
 
     @property
@@ -60,9 +67,16 @@ class CodeRAG:
         if self._vectors is None:
             from coderag.store.vector_index import FaissVectorIndex
 
+            # Access the store first so its bootstrap() runs and sets the rebuild flag.
+            store = self.store
             self._vectors = FaissVectorIndex.open(self.config, self.provider.dim)
             # FAISS is a rebuildable cache; reconcile with the source of truth on open.
-            self._vectors.ensure_consistent(self.store)
+            # An explicit rebuild signal (model/dim changed) forces a clean rebuild
+            # rather than relying on a chunk-count mismatch as a proxy.
+            if self._rebuild_required:
+                self._vectors.rebuild_from_store(store)
+            else:
+                self._vectors.ensure_consistent(store)
         return self._vectors
 
     @property
@@ -108,11 +122,19 @@ class CodeRAG:
         start_line: Optional[int] = None,
         end_line: Optional[int] = None,
     ) -> str:
-        """Return the contents of an indexed file, optionally a 1-based line range."""
-        full = (self.config.watched_dir / Path(path)).resolve()
+        """Return the contents of an indexed file, optionally a 1-based line range.
+
+        Only files that are actually in the index can be read — this is a defense in
+        depth so the endpoint can't be used to read arbitrary files (e.g. ``.env`` or
+        ``.git`` contents) that merely happen to sit under the watched root.
+        """
         root = self.config.watched_dir.resolve()
+        full = (root / Path(path)).resolve()
         if root not in full.parents and full != root:
             raise ValueError(f"Path escapes the indexed root: {path}")
+        rel = full.relative_to(root).as_posix()
+        if self.store.get_file(rel) is None:
+            raise FileNotFoundError(f"Not an indexed file: {path}")
         text = full.read_text(encoding="utf-8", errors="replace")
         if start_line is None and end_line is None:
             return text

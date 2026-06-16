@@ -11,6 +11,22 @@ Service: {{ include "coderag.serverServiceName" . }}:{{ .Values.server.service.p
   curl "http://127.0.0.1:8000/status"
   curl "http://127.0.0.1:8000/search?q=where%20is%20retry%20handled&k=5"
 
+{{- if and (not .Values.secrets.apiKey) (not .Values.secrets.existingSecret) }}
+
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │ SECURITY: the CodeRAG API is UNAUTHENTICATED. Anyone who can reach the    │
+  │ Service can read your indexed code and trigger reindexing. Set an API key  │
+  │ to require auth on every request:                                          │
+  │   --set secrets.apiKey=<strong-random-key>   (demo)                        │
+  │   --set secrets.existingSecret=<secret-with-CODERAG_API_KEY>  (preferred)  │
+  │ Enable networkPolicy.enabled=true, and never expose it without TLS + auth. │
+  └──────────────────────────────────────────────────────────────────────────┘
+{{- else }}
+
+  API authentication is ENABLED (CODERAG_API_KEY is set). Send it on every request:
+    curl -H "Authorization: Bearer $CODERAG_API_KEY" "http://127.0.0.1:8000/status"
+{{- end }}
+
 {{- if .Values.index.initJob.enabled }}
 
 The index is being built automatically by Job

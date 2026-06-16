@@ -7,6 +7,18 @@ workspace, scheduled re-indexing, and sensible security defaults.
 > **Don't use Helm?** Every example below works with plain `kubectl` too — just pipe
 > `helm template …` into `kubectl apply -f -` (see [Without Helm](#without-helm)).
 
+> ⚠️ **SECURITY — the API is UNAUTHENTICATED by default.** With no API key set, anyone
+> who can reach the Service (in-cluster, via port-forward, or through an Ingress) can read
+> your indexed source and trigger reindexing. Before exposing CodeRAG beyond a trusted
+> namespace you **must**:
+>
+> 1. **Set an API key** so every request is authenticated — `--set secrets.apiKey=…`
+>    (demo) or, preferred, supply `CODERAG_API_KEY` via `secrets.existingSecret`
+>    (see [Require authentication](#require-authentication-on-the-api)).
+> 2. **Terminate TLS and add auth at any Ingress** — never publish the plain HTTP API.
+> 3. **Turn on the NetworkPolicy** (`--set networkPolicy.enabled=true`) so only known
+>    clients can reach the server pod (see [Lock down network access](#lock-down-network-access-with-a-networkpolicy)).
+
 - Chart: [`helm/coderag`](helm/coderag) · Values reference: [`helm/coderag/values.yaml`](helm/coderag/values.yaml)
 - Images: `ghcr.io/neverdecel/coderag:beta` (API) and `:beta-ui` (UI), built by
   [`docker-beta.yml`](../.github/workflows/docker-beta.yml).
@@ -123,13 +135,15 @@ Full list with comments: [`values.yaml`](helm/coderag/values.yaml). The most-use
 | `persistence.volumeName` / `persistence.selector` | – | Bind a pre-provisioned PV (static). |
 | `config.provider` | `fastembed` | `fastembed` (local, no key) · `openai` · `fake`. |
 | `config.openaiBaseUrl` | `""` | Self-hosted OpenAI-compatible endpoint. |
-| `secrets.openaiApiKey` / `secrets.anthropicApiKey` | `""` | API keys (→ Secret). |
-| `secrets.existingSecret` | `""` | Use a pre-created Secret instead. |
+| `secrets.existingSecret` | `""` | **Preferred** — pre-created Secret with `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `CODERAG_API_KEY`. |
+| `secrets.openaiApiKey` / `secrets.anthropicApiKey` | `""` | Inline keys (**demo only** — stored in the release; prefer `existingSecret`). |
+| `secrets.apiKey` | `""` | Inline `CODERAG_API_KEY` — **turns API auth ON** (demo only; prefer `existingSecret`). |
+| `networkPolicy.enabled` | `false` | **Recommended** — default-deny ingress to the server, allow only UI/jobs/(ingress). |
 | `server.service.type` | `ClusterIP` | `ClusterIP` · `NodePort` · `LoadBalancer`. |
 | `index.initJob.enabled` | `true` | Build the index automatically on install/upgrade. |
 | `index.cronjob.enabled` | `false` | Recurring reindex (`index.cronjob.schedule`). |
 | `ui.enabled` | `false` | Also deploy the Streamlit UI (independent instance). |
-| `ingress.enabled` | `false` | Expose via an Ingress. |
+| `ingress.enabled` | `false` | Expose via an Ingress (**add TLS + auth** — the API has none). |
 | `resources` (`server.*`, `ui.*`) | see values | CPU/memory requests & limits. |
 
 ---
@@ -216,6 +230,68 @@ helm install coderag ./deploy/helm/coderag -n coderag \
   --set secrets.existingSecret=coderag-keys
 ```
 
+### Require authentication on the API
+
+The CodeRAG HTTP API is **unauthenticated unless `CODERAG_API_KEY` is set**. When set, the
+server, the UI, and the in-cluster index/reindex Jobs all use it, and every request must
+present it (as a Bearer token: `Authorization: Bearer <key>`). **Always** enable this
+before exposing CodeRAG outside a trusted namespace.
+
+**Preferred — supply the key via a pre-created Secret** (no credential in your values/CI):
+
+```bash
+kubectl -n coderag create secret generic coderag-keys \
+  --from-literal=CODERAG_API_KEY="$(openssl rand -hex 32)"
+helm install coderag ./deploy/helm/coderag -n coderag \
+  --set secrets.existingSecret=coderag-keys
+# (the same Secret can also hold OPENAI_API_KEY / ANTHROPIC_API_KEY)
+
+# Then call the API with the key:
+curl -H "Authorization: Bearer $(kubectl -n coderag get secret coderag-keys \
+  -o jsonpath='{.data.CODERAG_API_KEY}' | base64 -d)" \
+  http://127.0.0.1:8000/status
+```
+
+**Demo only — inline key** (lands in the stored Helm release in plaintext; fine for a
+throwaway cluster, not for production):
+
+```bash
+--set secrets.apiKey="$(openssl rand -hex 32)"
+```
+
+### Lock down network access with a NetworkPolicy
+
+By default any pod in the cluster can reach the server's Service. Enable the bundled
+NetworkPolicy to **default-deny ingress** to the server pod and allow only known clients —
+the UI pods, the index/reindex Jobs, and (optionally) your ingress controller — on the API
+port (8000). Egress is restricted to DNS and HTTPS (for git/model/provider access).
+
+```bash
+--set networkPolicy.enabled=true
+```
+
+Your CNI must enforce NetworkPolicy (Calico, Cilium, Antrea, Weave, AKS Azure-CNI, GKE
+Dataplane V2, …). To also let an ingress controller through, point the policy at its pods:
+
+```yaml
+networkPolicy:
+  enabled: true
+  ingressController:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+    podSelector:
+      matchLabels: { app.kubernetes.io/name: ingress-nginx }
+  # If your provider/model egress needs a non-443 port, either add it here…
+  # extraEgress:
+  #   - ports: [{ port: 11434, protocol: TCP }]   # e.g. an in-cluster Ollama
+  # …or disable egress restrictions entirely:
+  # egress: { enabled: false }
+```
+
+> The policy already permits DNS (53) and HTTPS (443) egress. A self-hosted OpenAI-compatible
+> endpoint on a custom port (e.g. Ollama on 11434) needs an `extraEgress` rule or
+> `egress.enabled=false`.
+
 ### Point at a self-hosted / local model (Ollama, vLLM, …)
 
 ```bash
@@ -245,9 +321,12 @@ Pair a git-sync sidecar (pulls new commits) with a reindex CronJob (re-embeds ch
 --set workspace.existingClaim=my-code-pvc
 ```
 
-**Option B — your own clone init container + a Secret.** Skip the built-in clone
-(`source=emptyDir`) and supply credentials from a Secret. The `workspace` volume is a
-shared `emptyDir`; your init container clones into it:
+**Option B — your own clone init container + a Secret (credential helper, no token in
+the URL).** Skip the built-in clone (`source=emptyDir`) and supply credentials from a
+Secret. **Do not put the token in the clone URL** — it leaks into process listings,
+shell history, `git remote -v`, and the repo's `.git/config` on the workspace volume.
+Instead hand it to git out-of-band via `GIT_ASKPASS`: write a tiny helper script to
+`/tmp` with mode `0600`, and clone a clean `https://github.com/...` URL.
 
 ```yaml
 # private-repo.yaml
@@ -255,16 +334,38 @@ workspace:
   source: emptyDir            # disables the built-in (public) git clone
 extraInitContainers:
   - name: git-clone
-    image: alpine/git:2.45.2
+    image: alpine/git:2.45.2@sha256:16ad8e788e1d3b0c30f18da8dde5c0ace3b187445a62d8af893b003ca1e70592
     securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
     env:
       - name: HOME
         value: /tmp
+      - name: GIT_TERMINAL_PROMPT     # fail fast instead of hanging on a credential prompt
+        value: "0"
+      - name: GIT_ALLOW_PROTOCOL      # restrict to safe transports
+        value: "https:git"
+      - name: GIT_USERNAME
+        value: x-access-token         # GitHub PAT/installation token username
       - name: GIT_TOKEN
         valueFrom: { secretKeyRef: { name: git-creds, key: token } }
     command: ["/bin/sh","-c"]
     args:
-      - git clone --depth=1 "https://x-access-token:${GIT_TOKEN}@github.com/org/private-repo.git" /workspace
+      - |
+        set -eu
+        # GIT_ASKPASS helper: git calls it for "Username"/"Password" prompts.
+        # The token never appears in the URL, argv, or .git/config.
+        ASKPASS="$(mktemp /tmp/askpass.XXXXXX)"
+        chmod 0600 "$ASKPASS"
+        cat > "$ASKPASS" <<'EOF'
+        #!/bin/sh
+        case "$1" in
+          Username*) printf '%s' "$GIT_USERNAME" ;;
+          Password*) printf '%s' "$GIT_TOKEN" ;;
+        esac
+        EOF
+        chmod 0700 "$ASKPASS"
+        export GIT_ASKPASS="$ASKPASS"
+        git clone --depth=1 -- "https://github.com/org/private-repo.git" /workspace
+        rm -f "$ASKPASS"
     volumeMounts:
       - { name: workspace, mountPath: /workspace }
       - { name: tmp, mountPath: /tmp }
@@ -275,18 +376,32 @@ kubectl -n coderag create secret generic git-creds --from-literal=token=ghp_...
 helm install coderag ./deploy/helm/coderag -n coderag -f private-repo.yaml
 ```
 
+> The `tmp` volume is an `emptyDir`, so the helper script lives only in memory/ephemeral
+> storage for the life of the init container and is removed after the clone. The token is
+> supplied solely through the `git-creds` Secret env var.
+
 ### Expose it with an Ingress
+
+> ⚠️ The API has **no built-in auth**. Any Ingress you create **must** terminate TLS and
+> add an authentication layer in front of it. At minimum set `secrets.apiKey` /
+> `secrets.existingSecret` (below) so the app itself rejects unauthenticated requests, and
+> add an auth annotation/middleware at the controller (e.g. ingress-nginx
+> `nginx.ingress.kubernetes.io/auth-*`, or an OAuth2 proxy). Always include a `tls:` block.
 
 ```yaml
 ingress:
   enabled: true
   className: nginx
+  annotations:
+    # Example: require Basic-auth at the edge (in addition to the app's API key).
+    nginx.ingress.kubernetes.io/auth-type: basic
+    nginx.ingress.kubernetes.io/auth-secret: coderag-basic-auth
   hosts:
     - host: coderag.example.com
       paths:
         - { path: /, pathType: Prefix, service: server }
   tls:
-    - { secretName: coderag-tls, hosts: [coderag.example.com] }
+    - { secretName: coderag-tls, hosts: [coderag.example.com] }   # TLS is mandatory
 ```
 
 ### Also run the web UI

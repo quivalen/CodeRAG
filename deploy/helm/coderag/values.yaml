@@ -47,7 +47,9 @@ workspace:
     # -- Shallow-clone depth (1 = latest commit only). Set 0 for a full clone.
     depth: 1
     # -- Image providing the `git` binary for the clone/sync containers.
-    image: alpine/git:2.45.2
+    # Digest-pinned for supply-chain integrity (re-resolve with
+    # `docker buildx imagetools inspect alpine/git:2.45.2`).
+    image: alpine/git:2.45.2@sha256:16ad8e788e1d3b0c30f18da8dde5c0ace3b187445a62d8af893b003ca1e70592
     # -- Optional: keep the workspace fresh with a sidecar that `git pull`s on an interval.
     sync:
       enabled: false
@@ -109,15 +111,33 @@ config:
   # -- Arbitrary extra CODERAG_* (or other) env vars added to the ConfigMap.
   extraEnv: {}
 
-# --- API keys (only needed for OpenAI/Anthropic embeddings or LLM answers) ---
+# --- Secrets: API keys for providers + the optional CodeRAG API key ---
+#
+# PREFERRED: hand the chart a pre-created Secret via `existingSecret` so no
+# credential is ever written into your values/CI. The inline *ApiKey fields below
+# are for quick demos ONLY — they land in the release's stored values in plaintext.
+#
+# Expected keys in the Secret (all optional; supply only what you use):
+#   OPENAI_API_KEY      OpenAI embeddings / LLM answers
+#   ANTHROPIC_API_KEY   Anthropic LLM answers
+#   CODERAG_API_KEY     turns ON API authentication (see below)
 secrets:
-  # -- Create a Secret from the inline keys below.
+  # -- Use a pre-existing Secret (RECOMMENDED). Takes precedence over the inline
+  # keys below and over `create`. Keys: OPENAI_API_KEY / ANTHROPIC_API_KEY / CODERAG_API_KEY.
+  existingSecret: ""
+  # -- Create a chart-managed Secret from the inline keys below. Ignored when
+  # `existingSecret` is set.
   create: true
+  # !! DEMO ONLY — prefer existingSecret. Inline values are stored in the Helm
+  # !! release (plaintext) and may leak via `helm get values` / CI logs.
   openaiApiKey: ""
   anthropicApiKey: ""
-  # -- Use a pre-existing Secret (with OPENAI_API_KEY / ANTHROPIC_API_KEY keys) instead
-  # of creating one. Takes precedence over the inline keys.
-  existingSecret: ""
+  # -- API authentication key for CodeRAG's HTTP API. The server is UNAUTHENTICATED
+  # unless CODERAG_API_KEY is set; when set, every request must present it. Setting
+  # this (or providing CODERAG_API_KEY via existingSecret) turns auth ON for the
+  # server, the UI, and the in-cluster index/reindex jobs. DEMO ONLY — prefer
+  # supplying CODERAG_API_KEY through existingSecret.
+  apiKey: ""
 
 # --- HTTP/REST API (the primary, recommended surface) ---
 server:
@@ -196,7 +216,9 @@ index:
     backoffLimit: 2
     concurrencyPolicy: Forbid
   # -- Image used by the index/reindex jobs (needs curl + sh).
-  image: curlimages/curl:8.11.1
+  # Digest-pinned for supply-chain integrity (re-resolve with
+  # `docker buildx imagetools inspect curlimages/curl:8.11.1`).
+  image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
   resources:
     requests:
       cpu: 50m
@@ -242,6 +264,34 @@ securityContext:
   capabilities:
     drop:
       - ALL
+
+# --- NetworkPolicy: default-deny ingress to the server, allow only known clients ---
+# Off by default to preserve zero-config installs, but RECOMMENDED in any shared
+# cluster (see deploy/README.md). When enabled, the server pod accepts traffic on
+# the API port (server.containerPort) only from the UI pods, the index/reindex jobs,
+# and — if you set ingressController labels — the ingress controller. Egress is
+# restricted to DNS (53) and HTTPS (443) for git/model/provider access.
+networkPolicy:
+  enabled: false
+  # -- Also restrict EGRESS (DNS + HTTPS only). Disable if your egress needs other
+  # ports (e.g. a self-hosted model server on a custom port — add it via extraEgress).
+  egress:
+    enabled: true
+  # -- Select your ingress-controller pods so they may reach the API. Empty = the
+  # ingress controller is NOT granted access by the policy (use only in-cluster
+  # clients). Example for ingress-nginx:
+  #   ingressController:
+  #     namespaceSelector:
+  #       matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  #     podSelector:
+  #       matchLabels: { app.kubernetes.io/name: ingress-nginx }
+  ingressController:
+    namespaceSelector: {}
+    podSelector: {}
+  # -- Extra ingress rules appended verbatim (list of NetworkPolicyIngressRule).
+  extraIngress: []
+  # -- Extra egress rules appended verbatim (list of NetworkPolicyEgressRule).
+  extraEgress: []
 
 # --- Pod-level escape hatches (private-repo git auth, custom CA, …) ---
 extraVolumes: []

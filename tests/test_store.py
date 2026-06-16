@@ -143,3 +143,19 @@ def test_index_persists_across_open(tmp_path):
     reopened = FaissVectorIndex.open(config, dim=16)
     assert reopened.ntotal == 3
     assert reopened.kind == "flat"
+
+
+def test_rebuild_ivf_handles_degenerate_corpus(tmp_path):
+    # Forcing IVF over many identical vectors must not raise and must stay searchable
+    # (degenerate training falls back to flat rather than aborting indexing).
+    config, store, idx = _vec_index(tmp_path, index_type="ivf", ivf_threshold=1)
+    fid = store.upsert_file("a.py", "python", "h", 1.0)
+    n = 40
+    vecs = np.ones((n, 16), dtype="float32")  # all identical -> degenerate clustering
+    ids = store.add_chunks(fid, [_chunk(str(i)) for i in range(n)], vecs, "fake-16")
+    idx.rebuild_from_store(store)  # must not raise
+    assert idx.ntotal == n
+    assert idx.kind in ("ivf", "flat")
+    got_ids, _ = idx.search(vecs[0], k=1)
+    assert len(got_ids) == 1
+    assert got_ids[0] in ids

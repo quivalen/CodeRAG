@@ -18,3 +18,8 @@ repos:
       - id: mypy
         additional_dependencies: ["types-requests"]
         args: ["--config-file=pyproject.toml"]
+  # Secret scanning: block accidental commits of API keys/tokens (mirrored in CI).
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

@@ -79,6 +79,14 @@ def _env_path(key: str, default: Path) -> Path:
     return Path(raw).expanduser()
 
 
+def _env_tuple(key: str, default: Tuple[str, ...]) -> Tuple[str, ...]:
+    """Parse a comma-separated env var into a tuple of trimmed, non-empty values."""
+    raw = os.getenv(key)
+    if raw is None or not raw.strip():
+        return default
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
 @dataclass(frozen=True)
 class Config:
     """Immutable configuration for an indexing/search session."""
@@ -87,7 +95,8 @@ class Config:
     provider: str = "fastembed"  # "fastembed" | "openai" | "fake"
     model: str = "BAAI/bge-small-en-v1.5"
     openai_model: str = "text-embedding-3-small"
-    openai_api_key: str | None = None
+    # Secret: kept out of repr() so it can't leak into logs/tracebacks (see M1).
+    openai_api_key: str | None = field(default=None, repr=False)
     # Point the OpenAI-compatible client at a self-hosted / local server (Ollama, vLLM,
     # LM Studio, LocalAI, text-embeddings-inference, …). Used for both embeddings and the
     # ``openai`` answer backend. When set, an API key is optional.
@@ -128,9 +137,20 @@ class Config:
     llm_provider: str = "openai"  # "openai" | "anthropic"
     # OpenAI (or self-hosted OpenAI-compatible) chat model used for answers.
     chat_model: str = "gpt-4o-mini"
-    anthropic_api_key: str | None = None
+    anthropic_api_key: str | None = field(default=None, repr=False)  # secret: no repr
     anthropic_model: str = "claude-opus-4-8"
     answer_max_tokens: int = 1024
+
+    # --- HTTP API server (optional [server] surface) ---
+    # When set, the HTTP API requires this key on every request (Authorization:
+    # ``Bearer <key>`` or the ``X-API-Key`` header). Unset => no auth, which is only
+    # safe for trusted, loopback-only local use. ALWAYS set this (via CODERAG_API_KEY)
+    # when binding to a non-loopback host, e.g. in the container/Helm deployment.
+    api_key: str | None = field(default=None, repr=False)  # secret: no repr
+    # Explicit CORS allowlist for the HTTP API. Empty => no cross-origin browser
+    # access. Never use "*": the API can read indexed source and file contents, so a
+    # wildcard lets any website the user visits exfiltrate them via the browser.
+    cors_origins: Tuple[str, ...] = ()
 
     @property
     def db_path(self) -> Path:
@@ -175,6 +195,8 @@ class Config:
             answer_max_tokens=_env_int(
                 "CODERAG_ANSWER_MAX_TOKENS", cls.answer_max_tokens
             ),
+            api_key=os.getenv("CODERAG_API_KEY"),
+            cors_origins=_env_tuple("CODERAG_CORS_ORIGINS", cls.cors_origins),
         )
         if overrides:
             base = base.with_overrides(**overrides)

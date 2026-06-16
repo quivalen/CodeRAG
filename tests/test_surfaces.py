@@ -128,3 +128,60 @@ def test_watcher_apply_handles_edit_and_delete(repo_with_code):
     _apply(cr, str(new))
     assert "extra.py" not in cr.store.all_file_paths()
     assert cr.store.total_chunks() == cr.vectors.ntotal
+
+
+# --- HTTP API security ---
+
+
+def test_http_api_requires_key_when_configured(repo_with_code):
+    from fastapi.testclient import TestClient
+
+    from coderag.config import Config
+    from coderag.surfaces.http_api import create_app
+
+    repo, store, _ = repo_with_code
+    cr = CodeRAG(
+        Config(provider="fake", watched_dir=repo, store_dir=store, api_key="s3cret")
+    )
+    cr.index()
+    client = TestClient(create_app(cr))
+
+    assert client.get("/status").status_code == 401  # no key
+    assert client.get("/status", headers={"X-API-Key": "nope"}).status_code == 401
+    assert client.get("/status", headers={"X-API-Key": "s3cret"}).status_code == 200
+    assert (
+        client.get("/status", headers={"Authorization": "Bearer s3cret"}).status_code
+        == 200
+    )
+
+
+def test_file_endpoint_serves_only_indexed_files(repo_with_code):
+    from fastapi.testclient import TestClient
+
+    from coderag.config import Config
+    from coderag.surfaces.http_api import create_app
+
+    repo, store, _ = repo_with_code
+    cr = CodeRAG(Config(provider="fake", watched_dir=repo, store_dir=store))
+    cr.index()
+    # A non-code file under the root is never indexed, so it must not be readable.
+    write(repo / "secret.env", "TOKEN=supersecret\n")
+    client = TestClient(create_app(cr))
+
+    assert client.get("/file", params={"path": "secret.env"}).status_code == 404
+    r = client.get("/file", params={"path": "auth.py"})
+    assert r.status_code == 200 and "authenticate" in r.json()["content"]
+
+
+def test_cors_is_disabled_by_default(repo_with_code):
+    from fastapi.testclient import TestClient
+
+    from coderag.config import Config
+    from coderag.surfaces.http_api import create_app
+
+    repo, store, _ = repo_with_code
+    cr = CodeRAG(Config(provider="fake", watched_dir=repo, store_dir=store))
+    cr.index()
+    client = TestClient(create_app(cr))
+    r = client.get("/status", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in r.headers

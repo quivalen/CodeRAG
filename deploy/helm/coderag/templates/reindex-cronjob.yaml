@@ -42,12 +42,24 @@ spec:
                   value: {{ include "coderag.serverUrl" . | quote }}
                 - name: FULL
                   value: {{ .Values.index.cronjob.full | quote }}
+                # Present only when API auth is configured (optional secret ref); sent as
+                # a Bearer token so the POST /index call succeeds against an auth server.
+                - name: CODERAG_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "coderag.secretName" . }}
+                      key: CODERAG_API_KEY
+                      optional: true
               command: ["/bin/sh", "-c"]
               args:
                 - |
                   set -eu
+                  AUTH=""
+                  if [ -n "${CODERAG_API_KEY:-}" ]; then
+                    AUTH="Authorization: Bearer ${CODERAG_API_KEY}"
+                  fi
                   echo "Reindex (full=$FULL) via $CODERAG_URL ..."
-                  curl -fsS -X POST "$CODERAG_URL/index" \
+                  curl -fsS -X POST ${AUTH:+-H "$AUTH"} "$CODERAG_URL/index" \
                     -H 'content-type: application/json' \
                     -d "{\"full\": $FULL}"
                   echo

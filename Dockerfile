@@ -8,7 +8,10 @@
 ARG PYTHON_VERSION=3.12
 
 # ---------- shared base ----------
-FROM python:${PYTHON_VERSION}-slim AS base
+# Digest-pinned for reproducible, tamper-evident builds. The digest is the
+# authoritative reference; the trailing tag is a human-readable reminder only.
+# Re-resolve with: docker buildx imagetools inspect python:${PYTHON_VERSION}-slim
+FROM python:${PYTHON_VERSION}-slim@sha256:d764629ce0ddd8c71fd371e9901efb324a95789d2315a47db7e4d27e78f1b0e9 AS base
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -19,7 +22,8 @@ LABEL org.opencontainers.image.source="https://github.com/Neverdecel/CodeRAG" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 # uv for fast, reproducible installs (copied from the official image).
-COPY --from=ghcr.io/astral-sh/uv:0.8.17 /uv /uvx /usr/local/bin/
+# Digest-pinned (re-resolve with: docker buildx imagetools inspect ghcr.io/astral-sh/uv:0.8.17).
+COPY --from=ghcr.io/astral-sh/uv:0.8.17@sha256:e4644cb5bd56fdc2c5ea3ee0525d9d21eed1603bccd6a21f887a938be7e85be1 /uv /uvx /usr/local/bin/
 
 WORKDIR /app
 # pyproject reads README.md and LICENSE-2.0.txt, so both are needed to build the wheel.

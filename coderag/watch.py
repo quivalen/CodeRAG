@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Set
 
-from watchdog.events import FileSystemEventHandler
+from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
 from coderag.chunking.languages import detect_language
@@ -34,22 +34,22 @@ class _Handler(FileSystemEventHandler):
             with self._lock:
                 self._pending.add(path)
 
-    def on_modified(self, event):
+    def on_modified(self, event: FileSystemEvent) -> None:
         if not event.is_directory:
-            self._note(event.src_path)
+            self._note(str(event.src_path))
 
-    def on_created(self, event):
+    def on_created(self, event: FileSystemEvent) -> None:
         if not event.is_directory:
-            self._note(event.src_path)
+            self._note(str(event.src_path))
 
-    def on_deleted(self, event):
+    def on_deleted(self, event: FileSystemEvent) -> None:
         if not event.is_directory:
-            self._note(event.src_path)
+            self._note(str(event.src_path))
 
-    def on_moved(self, event):
+    def on_moved(self, event: FileSystemEvent) -> None:
         if not event.is_directory:
-            self._note(event.src_path)
-            self._note(getattr(event, "dest_path", ""))
+            self._note(str(event.src_path))
+            self._note(str(getattr(event, "dest_path", "")))
 
 
 def watch(cr: "CodeRAG", debounce: float = 0.5) -> None:

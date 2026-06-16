@@ -1,0 +1,78 @@
+{{- if and .Values.server.enabled .Values.networkPolicy.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "coderag.fullname" . }}-server
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # Applies to the server pod only — it owns the index and the HTTP API.
+  podSelector:
+    matchLabels:
+      {{- include "coderag.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  policyTypes:
+    - Ingress
+    {{- if .Values.networkPolicy.egress.enabled }}
+    - Egress
+    {{- end }}
+  # Default-deny: only the peers listed below may reach the API port. An empty
+  # `from` would allow everything, so every rule is explicitly scoped.
+  ingress:
+    - ports:
+        - port: {{ .Values.server.containerPort }}
+          protocol: TCP
+      from:
+        # Same-release index / reindex Jobs (they POST /index over HTTP).
+        - podSelector:
+            matchLabels:
+              {{- include "coderag.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: index
+        - podSelector:
+            matchLabels:
+              {{- include "coderag.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: reindex
+        {{- if .Values.ui.enabled }}
+        # The Streamlit UI (when deployed) may query the server's API.
+        - podSelector:
+            matchLabels:
+              {{- include "coderag.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: ui
+        {{- end }}
+        {{- if or .Values.networkPolicy.ingressController.namespaceSelector .Values.networkPolicy.ingressController.podSelector }}
+        # The ingress controller (only when its selectors are configured). The
+        # ingress itself MUST terminate TLS and add auth — see deploy/README.md.
+        - {{- if .Values.networkPolicy.ingressController.namespaceSelector }}
+          namespaceSelector:
+            {{- toYaml .Values.networkPolicy.ingressController.namespaceSelector | nindent 12 }}
+          {{- end }}
+          {{- if .Values.networkPolicy.ingressController.podSelector }}
+          podSelector:
+            {{- toYaml .Values.networkPolicy.ingressController.podSelector | nindent 12 }}
+          {{- end }}
+        {{- end }}
+    {{- with .Values.networkPolicy.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- if .Values.networkPolicy.egress.enabled }}
+  egress:
+    # DNS resolution (kube-dns / CoreDNS) — needed to resolve git/model/provider hosts.
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # HTTPS egress for git clone/pull, embedding-model download, and OpenAI/Anthropic.
+    - ports:
+        - port: 443
+          protocol: TCP
+    # git:// (and SSH-less git over 9418) when workspace.source=git uses a git:// URL.
+    - ports:
+        - port: 9418
+          protocol: TCP
+    {{- with .Values.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- end }}

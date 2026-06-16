@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING, Tuple
+from typing import TYPE_CHECKING, Iterable, Tuple
 
 import faiss
 import numpy as np
@@ -92,7 +92,7 @@ class FaissVectorIndex:
         id_arr = np.ascontiguousarray(ids, dtype="int64")
         self._index.add_with_ids(vecs, id_arr)
 
-    def remove(self, ids) -> int:
+    def remove(self, ids: Iterable[int]) -> int:
         ids = list(ids)
         if not ids:
             return 0
@@ -128,7 +128,8 @@ class FaissVectorIndex:
         )
         index.train(vecs)
         index.add_with_ids(vecs, ids)
-        index.nprobe = self.config.ivf_nprobe
+        # nprobe must not exceed nlist (FAISS clamps it, but keep it meaningful).
+        index.nprobe = max(1, min(self.config.ivf_nprobe, nlist))
         logger.info("Built IVF index: %d vectors, nlist=%d", len(ids), nlist)
         return index
 
@@ -150,8 +151,19 @@ class FaissVectorIndex:
                 all_vecs.append(_normalized(vecs))
             ids = np.concatenate(all_ids)
             vecs = np.vstack(all_vecs)
-            self._index = self._build_ivf(ids, vecs)
-            self.kind = "ivf"
+            try:
+                self._index = self._build_ivf(ids, vecs)
+                self.kind = "ivf"
+            except Exception as exc:
+                # Degenerate corpora (too few or many duplicate vectors) can make IVF
+                # training fail; fall back to exact flat rather than aborting indexing.
+                logger.warning(
+                    "IVF training failed (%s); falling back to flat index.", exc
+                )
+                index = self._empty_flat(self.dim)
+                index.add_with_ids(vecs, np.ascontiguousarray(ids))
+                self._index = index
+                self.kind = "flat"
         else:
             index = self._empty_flat(self.dim)
             for ids, vecs in store.iter_vectors():
@@ -162,10 +174,16 @@ class FaissVectorIndex:
         self.save()
 
     def ensure_consistent(self, store: "SQLiteStore") -> None:
-        """Rebuild from SQLite if the cached vector count disagrees with the store."""
-        if self.ntotal != store.total_chunks():
+        """Rebuild from SQLite if the cached index disagrees with the store.
+
+        Triggers on a vector-count mismatch *or* a dimension mismatch — the latter
+        guards against loading an index built with a different embedding model.
+        """
+        if self._index.d != self.dim or self.ntotal != store.total_chunks():
             logger.info(
-                "FAISS cache out of sync (%d vs %d chunks); rebuilding.",
+                "FAISS cache out of sync (dim %d vs %d, %d vs %d chunks); rebuilding.",
+                self._index.d,
+                self.dim,
                 self.ntotal,
                 store.total_chunks(),
             )

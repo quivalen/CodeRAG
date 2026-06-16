@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from functools import cached_property
-from typing import List, Optional, Sequence
+from typing import Any, List, Optional, Sequence
 
 import numpy as np
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -44,7 +44,7 @@ class OpenAIEmbeddingProvider:
         self._dim = _KNOWN_DIMS.get(model)
 
     @cached_property
-    def _client(self):
+    def _client(self) -> Any:
         from openai import OpenAI
 
         if not self._api_key and not self._base_url:

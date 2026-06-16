@@ -31,7 +31,14 @@ def _sanitize_fts(query: str) -> str:
 
 
 class SQLiteStore:
-    """Thread-safe store. Reads are concurrent under WAL; writes serialize on a lock."""
+    """Thread-safe store over a single shared connection.
+
+    Point reads and writes serialize on one reentrant lock: a single ``sqlite3``
+    connection is not safe for concurrent cross-thread use even under WAL, and the
+    watcher reindexes on a background thread while surfaces may read. WAL is still
+    enabled so separate *processes* don't block each other. (``iter_vectors`` is the
+    one unlocked bulk reader; it is only used during single-threaded rebuilds.)
+    """
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
@@ -85,9 +92,10 @@ class SQLiteStore:
     # --- meta ---
 
     def _get_meta(self, key: str) -> Optional[str]:
-        row = self._conn.execute(
-            "SELECT value FROM meta WHERE key = ?", (key,)
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM meta WHERE key = ?", (key,)
+            ).fetchone()
         return row["value"] if row else None
 
     def _set_meta(self, key: str, value: str) -> None:
@@ -100,12 +108,14 @@ class SQLiteStore:
     # --- file records ---
 
     def get_file(self, path: str) -> Optional[sqlite3.Row]:
-        return self._conn.execute(
-            "SELECT * FROM files WHERE path = ?", (path,)
-        ).fetchone()
+        with self._lock:
+            return self._conn.execute(
+                "SELECT * FROM files WHERE path = ?", (path,)
+            ).fetchone()
 
     def all_file_paths(self) -> List[str]:
-        rows = self._conn.execute("SELECT path FROM files").fetchall()
+        with self._lock:
+            rows = self._conn.execute("SELECT path FROM files").fetchall()
         return [r["path"] for r in rows]
 
     def upsert_file(
@@ -129,9 +139,10 @@ class SQLiteStore:
     # --- chunk records ---
 
     def chunk_ids_for_file(self, file_id: int) -> List[int]:
-        rows = self._conn.execute(
-            "SELECT id FROM chunks WHERE file_id = ?", (file_id,)
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM chunks WHERE file_id = ?", (file_id,)
+            ).fetchall()
         return [int(r["id"]) for r in rows]
 
     def delete_file(self, path: str) -> List[int]:
@@ -197,11 +208,12 @@ class SQLiteStore:
         if not match:
             return []
         try:
-            rows = self._conn.execute(
-                "SELECT rowid, bm25(chunks_fts) AS score FROM chunks_fts "
-                "WHERE chunks_fts MATCH ? ORDER BY score LIMIT ?",
-                (match, limit),
-            ).fetchall()
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT rowid, bm25(chunks_fts) AS score FROM chunks_fts "
+                    "WHERE chunks_fts MATCH ? ORDER BY score LIMIT ?",
+                    (match, limit),
+                ).fetchall()
         except sqlite3.OperationalError as exc:  # pragma: no cover - defensive
             logger.warning("FTS query failed (%s); degrading to dense-only.", exc)
             return []
@@ -212,13 +224,14 @@ class SQLiteStore:
         if not chunk_ids:
             return {}
         placeholders = ",".join("?" for _ in chunk_ids)
-        rows = self._conn.execute(
-            "SELECT c.id, c.symbol, c.kind, c.start_line, c.end_line, c.language, "
-            "       c.text, f.path AS path "
-            "FROM chunks c JOIN files f ON f.id = c.file_id "
-            f"WHERE c.id IN ({placeholders})",
-            tuple(chunk_ids),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT c.id, c.symbol, c.kind, c.start_line, c.end_line, c.language, "
+                "       c.text, f.path AS path "
+                "FROM chunks c JOIN files f ON f.id = c.file_id "
+                f"WHERE c.id IN ({placeholders})",
+                tuple(chunk_ids),
+            ).fetchall()
         return {int(r["id"]): r for r in rows}
 
     def iter_vectors(
@@ -239,11 +252,17 @@ class SQLiteStore:
     # --- stats ---
 
     def stats(self) -> IndexStats:
-        files = self._conn.execute("SELECT COUNT(*) AS n FROM files").fetchone()["n"]
-        chunks = self._conn.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()["n"]
+        with self._lock:
+            files = self._conn.execute("SELECT COUNT(*) AS n FROM files").fetchone()[
+                "n"
+            ]
+            chunks = self._conn.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()[
+                "n"
+            ]
         return IndexStats(total_files=int(files), total_chunks=int(chunks))
 
     def total_chunks(self) -> int:
-        return int(
-            self._conn.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()["n"]
-        )
+        with self._lock:
+            return int(
+                self._conn.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()["n"]
+            )

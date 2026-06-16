@@ -37,6 +37,24 @@ def test_from_env_ignores_bad_ints(monkeypatch):
     assert cfg.top_k == 8  # falls back to default
 
 
+def test_secrets_are_kept_out_of_repr():
+    cfg = Config(
+        openai_api_key="sk-openai-secret",
+        anthropic_api_key="sk-anthropic-secret",
+        api_key="server-secret",
+    )
+    text = repr(cfg)
+    assert "sk-openai-secret" not in text
+    assert "sk-anthropic-secret" not in text
+    assert "server-secret" not in text
+
+
+def test_cors_origins_parsed_from_env(monkeypatch):
+    monkeypatch.setenv("CODERAG_CORS_ORIGINS", "https://a.example, https://b.example")
+    cfg = Config.from_env()
+    assert cfg.cors_origins == ("https://a.example", "https://b.example")
+
+
 def test_fake_provider_conforms_to_protocol():
     provider = get_provider(Config(provider="fake"))
     assert isinstance(provider, EmbeddingProvider)

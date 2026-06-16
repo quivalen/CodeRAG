@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from functools import cached_property
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Any, Optional, Sequence
 
 import numpy as np
 
@@ -40,7 +40,7 @@ class FastEmbedProvider:
         return None
 
     @cached_property
-    def _model(self):
+    def _model(self) -> Any:
         from fastembed import TextEmbedding
 
         logger.info("Loading fastembed model %s ...", self._model_name)

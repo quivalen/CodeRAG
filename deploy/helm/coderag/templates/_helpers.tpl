@@ -157,6 +157,12 @@ mode = "clone" (init container) | "sync" (sidecar loop).
   env:
     - name: HOME
       value: /tmp
+    # Restrict git to safe transports and never prompt for credentials interactively
+    # (a missing/incorrect credential should fail fast, not hang the pod).
+    - name: GIT_ALLOW_PROTOCOL
+      value: "https:git"
+    - name: GIT_TERMINAL_PROMPT
+      value: "0"
     - name: GIT_REPO
       value: {{ $ws.git.repository | required "workspace.git.repository is required when workspace.source=git" | quote }}
     - name: GIT_REF
@@ -172,16 +178,18 @@ mode = "clone" (init container) | "sync" (sidecar loop).
     {{- if eq .mode "clone" }}
     - |
       set -e
+      # `--` terminates option parsing so a repository URL or ref that starts with a
+      # dash (e.g. "-oProxyCommand=...") is treated as a positional arg, never a flag.
       if [ -d "$DEST/.git" ]; then
         echo "Workspace already present; pulling latest."
         git config --global --add safe.directory "$DEST" || true
-        git -C "$DEST" pull --ff-only || true
+        git -C "$DEST" pull --ff-only -- || true
       else
         echo "Cloning $GIT_REPO into $DEST ..."
         if [ -n "$GIT_REF" ]; then
-          git clone --depth="$GIT_DEPTH" --branch "$GIT_REF" "$GIT_REPO" "$DEST"
+          git clone --depth="$GIT_DEPTH" --branch "$GIT_REF" -- "$GIT_REPO" "$DEST"
         else
-          git clone --depth="$GIT_DEPTH" "$GIT_REPO" "$DEST"
+          git clone --depth="$GIT_DEPTH" -- "$GIT_REPO" "$DEST"
         fi
       fi
       git config --global --add safe.directory "$DEST" || true
@@ -191,7 +199,8 @@ mode = "clone" (init container) | "sync" (sidecar loop).
       while true; do
         sleep "$SYNC_PERIOD"
         echo "[git-sync] pulling $DEST ..."
-        git -C "$DEST" pull --ff-only || echo "[git-sync] pull failed (continuing)"
+        # `--` terminates option parsing (defence-in-depth against a dash-leading ref).
+        git -C "$DEST" pull --ff-only -- || echo "[git-sync] pull failed (continuing)"
       done
     {{- end }}
   volumeMounts:

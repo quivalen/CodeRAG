@@ -41,13 +41,26 @@ spec:
               value: {{ .Values.index.initJob.full | quote }}
             - name: MAX_TRIES
               value: "120"
+            # Present only when API auth is configured; sent as a Bearer token so the
+            # POST /index call succeeds against an authenticated server. Optional secret
+            # ref keeps the Job working when no key is set (unauthenticated default).
+            - name: CODERAG_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "coderag.secretName" . }}
+                  key: CODERAG_API_KEY
+                  optional: true
           command: ["/bin/sh", "-c"]
           args:
             - |
               set -eu
+              AUTH=""
+              if [ -n "${CODERAG_API_KEY:-}" ]; then
+                AUTH="Authorization: Bearer ${CODERAG_API_KEY}"
+              fi
               echo "Waiting for CodeRAG API at $CODERAG_URL ..."
               i=0
-              until curl -fsS "$CODERAG_URL/status" >/dev/null 2>&1; do
+              until curl -fsS ${AUTH:+-H "$AUTH"} "$CODERAG_URL/status" >/dev/null 2>&1; do
                 i=$((i+1))
                 if [ "$i" -ge "$MAX_TRIES" ]; then
                   echo "ERROR: server not ready after $((MAX_TRIES * 5))s"; exit 1
@@ -55,7 +68,7 @@ spec:
                 sleep 5
               done
               echo "Server ready. Triggering index (full=$FULL) ..."
-              curl -fsS -X POST "$CODERAG_URL/index" \
+              curl -fsS -X POST ${AUTH:+-H "$AUTH"} "$CODERAG_URL/index" \
                 -H 'content-type: application/json' \
                 -d "{\"full\": $FULL}"
               echo

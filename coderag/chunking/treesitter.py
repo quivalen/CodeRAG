@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
-from typing import Callable, List, Set
+from typing import Any, Callable, List, Set
 
 from coderag.chunking.base import SymbolSpan
 
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 def _load(module: str, fn: str = "language") -> Callable:
-    def loader():
+    def loader() -> Any:
         import importlib
 
         import tree_sitter as ts
@@ -87,7 +87,7 @@ _NAME_FIELDS = ("name", "type")
 
 
 @lru_cache(maxsize=16)
-def _parser(language: str):
+def _parser(language: str) -> Any:
     import tree_sitter as ts
 
     return ts.Parser(_LANGUAGE_LOADERS[language]())
@@ -101,7 +101,7 @@ def _kind(node_type: str) -> str:
     return "function"
 
 
-def _name(node, source: bytes) -> str | None:
+def _name(node: Any, source: bytes) -> str | None:
     for field in _NAME_FIELDS:
         child = node.child_by_field_name(field)
         if child is not None:

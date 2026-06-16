@@ -19,19 +19,19 @@ dependencies = [
     "watchdog>=4.0,<5",
     "fastembed>=0.3,<1",
     "tree-sitter>=0.23,<0.26",
-    "tree-sitter-python>=0.23",
-    "tree-sitter-javascript>=0.23",
-    "tree-sitter-typescript>=0.23",
-    "tree-sitter-go>=0.23",
-    "tree-sitter-rust>=0.23",
-    "tree-sitter-java>=0.23",
-    "tqdm>=4.66",
+    "tree-sitter-python>=0.23,<0.26",
+    "tree-sitter-javascript>=0.23,<0.26",
+    "tree-sitter-typescript>=0.23,<0.26",
+    "tree-sitter-go>=0.23,<0.26",
+    "tree-sitter-rust>=0.23,<0.26",
+    "tree-sitter-java>=0.23,<0.26",
+    "tqdm>=4.66,<5",
 ]
 
 [project.optional-dependencies]
 server = [
     "fastapi>=0.110,<1",
-    "uvicorn[standard]>=0.29",
+    "uvicorn[standard]>=0.29,<1",
 ]
 ui = [
     "streamlit>=1.38,<2",
@@ -44,18 +44,18 @@ anthropic = [
 ]
 all = [
     "fastapi>=0.110,<1",
-    "uvicorn[standard]>=0.29",
+    "uvicorn[standard]>=0.29,<1",
     "streamlit>=1.38,<2",
     "openai>=1.44,<2",
     "anthropic>=0.40,<1",
 ]
 dev = [
-    "ruff>=0.6",
-    "mypy>=1.11",
-    "pre-commit>=3.7",
-    "pytest>=8.3",
-    "pytest-cov>=5.0",
-    "httpx>=0.27",
+    "ruff>=0.6,<1",
+    "mypy>=1.11,<2",
+    "pre-commit>=3.7,<5",
+    "pytest>=8.3,<10",
+    "pytest-cov>=5.0,<8",
+    "httpx>=0.27,<1",
 ]
 
 [project.scripts]
@@ -92,8 +92,13 @@ known-first-party = ["coderag"]
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true
-disallow_untyped_defs = false
+disallow_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 check_untyped_defs = true
 exclude = ['venv/', 'build/']
+
+[[tool.mypy.overrides]]
+# Tests favor readability over exhaustive annotations.
+module = ["tests.*"]
+disallow_untyped_defs = false

@@ -99,6 +99,12 @@ curl "http://127.0.0.1:8000/file?path=coderag/api.py&start_line=1&end_line=40"
 
 Self-host it once and point any number of custom apps or teammates at a big shared codebase.
 
+> **Security.** The API is **unauthenticated by default** and can read indexed source and
+> file contents. Keep it on `127.0.0.1` for local use, or set `CODERAG_API_KEY` (sent as
+> `Authorization: Bearer <key>` or `X-API-Key`) and front it with TLS / an authenticating
+> proxy before exposing it. CORS stays off unless you set `CODERAG_CORS_ORIGINS`. The
+> `/file` endpoint only serves files that are actually indexed.
+
 ### Web UI  (`coderag ui`)
 
 Streamlit app: search box, retrieved chunks with `path:line` citations and similarity
@@ -131,7 +137,8 @@ docker run --rm -p 8501:8501 \
 Tags: `:beta` (latest `master`), `:edge` (alias), `:sha-<commit>` (immutable); the UI image
 adds a `-ui` suffix. The container indexes `/workspace` and stores its index in `/data`
 (`CODERAG_WATCHED_DIR` / `CODERAG_STORE_DIR`). For OpenAI embeddings/answers, add
-`-e OPENAI_API_KEY=…`.
+`-e OPENAI_API_KEY=…`. The container binds `0.0.0.0`, so set `-e CODERAG_API_KEY=…` and
+keep the port on a trusted network (or behind an authenticating proxy) when exposing it.
 
 ## ☸️ Kubernetes (Helm)
 
@@ -199,6 +206,8 @@ Everything is configurable via `CODERAG_*` environment variables or a `.env` fil
 | `CODERAG_CHAT_MODEL` | `gpt-4o-mini` | OpenAI (or self-hosted) chat model for answers |
 | `ANTHROPIC_API_KEY` | – | Anthropic (Claude) answers |
 | `CODERAG_ANTHROPIC_MODEL` | `claude-opus-4-8` | Anthropic chat model for answers |
+| `CODERAG_API_KEY` | – | If set, the HTTP API **requires** it (`Authorization: Bearer <key>` or `X-API-Key`). Set whenever the server is reachable beyond localhost. |
+| `CODERAG_CORS_ORIGINS` | – | Comma-separated CORS allowlist for the HTTP API (never `*`). Empty ⇒ no cross-origin browser access. |
 
 ## 🧩 Supported languages
 
