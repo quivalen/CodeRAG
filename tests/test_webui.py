@@ -166,3 +166,16 @@ def test_demo_answer_cooldown_blocks_rapid_followups(tmp_path):
     cr, client = _demo_client(tmp_path, max_answers=5, cooldown=30)
     client.get("/answer", params={"q": "a"})  # charges, starts the cooldown
     assert "wait" in client.get("/answer", params={"q": "b"}).text.lower()
+
+
+def test_demo_cookie_is_minted_not_reflected(tmp_path):
+    # First visit (no cookie) → the server mints and sets one.
+    cr, client = _demo_client(tmp_path)
+    client.cookies.clear()
+    r = client.get("/")
+    assert "coderag_demo=" in r.headers.get("set-cookie", "")
+    # A request that already carries a (crafted) cookie must NOT have that value
+    # echoed back via Set-Cookie — the server never reflects client input.
+    client.cookies.clear()
+    r2 = client.get("/", cookies={"coderag_demo": "attacker-controlled"})
+    assert "set-cookie" not in {k.lower() for k in r2.headers}
