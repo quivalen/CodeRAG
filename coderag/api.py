@@ -8,6 +8,7 @@ is cheap and importing this module pulls in no heavy dependencies.
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional, Union
 
@@ -38,6 +39,10 @@ class CodeRAG:
         # Set when the store's embedding model/dim changed and the FAISS cache must
         # be rebuilt from scratch (consumed when the vector index is first opened).
         self._rebuild_required: bool = False
+        # Serializes all indexing/deletion so concurrent writers (the CLI, the HTTP
+        # surface, the MCP server's background index, and the live watcher) can't
+        # interleave a file's delete-before-add sequence. Reads (search) are unaffected.
+        self._index_lock = threading.Lock()
 
     # --- lazily constructed collaborators ---
 
@@ -116,7 +121,8 @@ class CodeRAG:
         force a clean rebuild.
         """
         target = Path(path).expanduser() if path else self.config.watched_dir
-        return self.indexer.index(target, full=full)
+        with self._index_lock:
+            return self.indexer.index(target, full=full)
 
     def search(self, query: str, top_k: Optional[int] = None) -> List[SearchHit]:
         """Hybrid (dense + lexical) search over the indexed codebase."""
@@ -161,10 +167,11 @@ class CodeRAG:
             rel = Path(path).resolve().relative_to(root).as_posix()
         except ValueError:
             return 0
-        removed = self.store.delete_file(rel)
-        if removed:
-            self.vectors.remove(removed)
-            self.vectors.save()
+        with self._index_lock:
+            removed = self.store.delete_file(rel)
+            if removed:
+                self.vectors.remove(removed)
+                self.vectors.save()
         return len(removed)
 
     def status(self) -> dict:

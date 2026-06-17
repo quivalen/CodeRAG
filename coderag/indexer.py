@@ -24,7 +24,7 @@ from coderag.config import Config
 from coderag.embeddings import EmbeddingProvider
 from coderag.store.sqlite_store import SQLiteStore
 from coderag.store.vector_index import FaissVectorIndex
-from coderag.types import IndexStats
+from coderag.types import Chunk, IndexStats
 
 logger = logging.getLogger(__name__)
 
@@ -84,17 +84,11 @@ class Indexer:
             else:
                 work.append(item)
 
-        # 2. (Re)index changed files: remove old chunks, embed, add new ones.
-        iterator: Iterator[_Work] = iter(work)
-        if progress and work:
-            try:
-                from tqdm import tqdm
-
-                iterator = tqdm(work, desc="Indexing", unit="file")
-            except Exception:  # pragma: no cover
-                pass
-        for item in iterator:
-            added, removed = self._index_file(item)
+        # 2. (Re)index changed files. Chunking + embedding (the CPU/network cost) may run
+        #    in parallel across files (config.index_workers); the SQLite + FAISS writes
+        #    stay on this single thread to preserve the delete-before-add invariant and
+        #    the single-connection store.
+        for added, removed in self._embed_and_write(work, progress=progress):
             stats.chunks_added += added
             stats.chunks_removed += removed
             stats.files_indexed += 1
@@ -131,6 +125,8 @@ class Indexer:
             return None
         if len(data) > self.config.max_file_bytes or not data.strip():
             return None
+        if b"\x00" in data[:8192]:
+            return None  # binary file (NUL byte in the head) — never index as text
         content_hash = hashlib.sha256(data).hexdigest()
         existing = self.store.get_file(rel)
         if existing is not None and existing["content_hash"] == content_hash:
@@ -138,7 +134,66 @@ class Indexer:
         text = data.decode("utf-8", errors="replace")
         return _Work(rel, language, text, content_hash, abs_path.stat().st_mtime)
 
-    def _index_file(self, item: _Work) -> Tuple[int, int]:
+    def _embed_and_write(
+        self, work: List[_Work], *, progress: bool
+    ) -> Iterator[Tuple[int, int]]:
+        """Chunk+embed each file (optionally across worker threads) and apply the writes.
+
+        Embedding is the expensive, parallelizable step and touches no shared mutable
+        state, so it runs in a thread pool when ``index_workers > 1``. The store/FAISS
+        writes are drained here on the single calling thread, so the no-duplicate
+        (delete-before-add) invariant and the single-writer store are preserved.
+        """
+        if not work:
+            return
+        workers = max(1, self.config.index_workers)
+        bar = self._progress_bar(len(work), progress)
+        try:
+            if workers > 1 and len(work) > 1:
+                from concurrent.futures import ThreadPoolExecutor, as_completed
+
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    futures = {pool.submit(self._prepare, item): item for item in work}
+                    for fut in as_completed(futures):
+                        chunks, vectors = fut.result()
+                        yield self._write(futures[fut], chunks, vectors)
+                        if bar is not None:
+                            bar.update(1)
+            else:
+                for item in work:
+                    chunks, vectors = self._prepare(item)
+                    yield self._write(item, chunks, vectors)
+                    if bar is not None:
+                        bar.update(1)
+        finally:
+            if bar is not None:
+                bar.close()
+
+    @staticmethod
+    def _progress_bar(total: int, progress: bool):  # type: ignore[no-untyped-def]
+        if not progress:
+            return None
+        try:
+            from tqdm import tqdm
+
+            return tqdm(total=total, desc="Indexing", unit="file")
+        except Exception:  # pragma: no cover
+            return None
+
+    def _prepare(self, item: _Work) -> Tuple[List[Chunk], Optional[np.ndarray]]:
+        """Chunk and embed a file. Pure with respect to the store/FAISS, so it is safe to
+        run in a worker thread; the resulting writes are applied by :meth:`_write`."""
+        chunks = chunk_file(item.text, item.language, self.config)
+        if not chunks:
+            return [], None
+        vectors = self.provider.embed_documents([c.text for c in chunks])
+        return chunks, vectors
+
+    def _write(
+        self, item: _Work, chunks: List[Chunk], vectors: Optional[np.ndarray]
+    ) -> Tuple[int, int]:
+        """Apply a prepared file: remove its old chunks (store + FAISS) before adding the
+        new ones. Must run single-threaded — it is the only writer."""
         removed = 0
         existing = self.store.get_file(item.rel)
         if existing is not None:
@@ -150,11 +205,9 @@ class Indexer:
             item.rel, item.language, item.content_hash, item.mtime
         )
 
-        chunks = chunk_file(item.text, item.language, self.config)
-        if not chunks:
+        if not chunks or vectors is None:
             return 0, removed
 
-        vectors = self.provider.embed_documents([c.text for c in chunks])
         new_ids = self.store.add_chunks(
             file_id, chunks, vectors, self.provider.model_id
         )
@@ -164,7 +217,7 @@ class Indexer:
     def _walk(self, target: Path, root: Path) -> Iterator[Tuple[Path, str, str]]:
         if target.is_file():
             rel = self._rel(target, root)
-            language = detect_language(target)
+            language = detect_language(target, all_text=self.config.index_all_text)
             if rel and language and not self._ignored(rel):
                 yield target, rel, language
             return
@@ -177,7 +230,7 @@ class Indexer:
                 rel = self._rel(abs_path, root)
                 if not rel or self._ignored(rel):
                     continue
-                language = detect_language(name)
+                language = detect_language(name, all_text=self.config.index_all_text)
                 if language:
                     yield abs_path, rel, language
 

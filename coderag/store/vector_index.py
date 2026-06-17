@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterable, Tuple
 
@@ -49,6 +50,11 @@ class FaissVectorIndex:
         self.kind = kind
         self.config = config
         self.dim = dim
+        # A FAISS index is not safe for a write (add/remove/rebuild) concurrent with a
+        # read (search). The MCP server is the first surface to run the watcher (which
+        # writes) alongside live agent queries (which read), so serialize index access on
+        # a reentrant lock. Reads are fast, so contention is negligible.
+        self._lock = threading.RLock()
 
     # --- construction / persistence ---
 
@@ -76,14 +82,16 @@ class FaissVectorIndex:
     def save(self) -> None:
         path = self.config.faiss_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        faiss.write_index(self._index, str(path))
-        Path(str(path) + ".kind").write_text(self.kind)
+        with self._lock:
+            faiss.write_index(self._index, str(path))
+            Path(str(path) + ".kind").write_text(self.kind)
 
     # --- properties ---
 
     @property
     def ntotal(self) -> int:
-        return int(self._index.ntotal)
+        with self._lock:
+            return int(self._index.ntotal)
 
     # --- mutations ---
 
@@ -92,22 +100,25 @@ class FaissVectorIndex:
             return
         vecs = _normalized(vectors)
         id_arr = np.ascontiguousarray(ids, dtype="int64")
-        self._index.add_with_ids(vecs, id_arr)
+        with self._lock:
+            self._index.add_with_ids(vecs, id_arr)
 
     def remove(self, ids: Iterable[int]) -> int:
         ids = list(ids)
         if not ids:
             return 0
         selector = faiss.IDSelectorBatch(np.asarray(ids, dtype="int64"))
-        return int(self._index.remove_ids(selector))
+        with self._lock:
+            return int(self._index.remove_ids(selector))
 
     def search(self, query: np.ndarray, k: int) -> Tuple[np.ndarray, np.ndarray]:
         """Return ``(ids, scores)`` for the top-k, with FAISS ``-1`` padding stripped."""
-        if self.ntotal == 0:
-            return np.empty(0, dtype="int64"), np.empty(0, dtype="float32")
-        q = _normalized(np.asarray(query, dtype="float32").reshape(1, -1))
-        k = min(k, self.ntotal)
-        scores, ids = self._index.search(q, k)
+        with self._lock:
+            if self.ntotal == 0:
+                return np.empty(0, dtype="int64"), np.empty(0, dtype="float32")
+            q = _normalized(np.asarray(query, dtype="float32").reshape(1, -1))
+            k = min(k, self.ntotal)
+            scores, ids = self._index.search(q, k)
         ids_row, scores_row = ids[0], scores[0]
         mask = ids_row != -1
         return ids_row[mask].astype("int64"), scores_row[mask].astype("float32")
@@ -136,44 +147,50 @@ class FaissVectorIndex:
         return index
 
     def rebuild_from_store(self, store: "SQLiteStore") -> None:
-        """Discard the current index and rebuild it from the SQLite vectors."""
-        n = store.total_chunks()
-        kind = self._choose_kind(n)
-        if n == 0:
-            self._index = self._empty_flat(self.dim)
-            self.kind = "flat"
-            self.save()
-            return
+        """Discard the current index and rebuild it from the SQLite vectors.
 
-        if kind == "ivf":
-            # IVF needs all training vectors up front.
-            all_ids, all_vecs = [], []
-            for ids, vecs in store.iter_vectors():
-                all_ids.append(ids)
-                all_vecs.append(_normalized(vecs))
-            ids = np.concatenate(all_ids)
-            vecs = np.vstack(all_vecs)
-            try:
-                self._index = self._build_ivf(ids, vecs)
-                self.kind = "ivf"
-            except Exception as exc:
-                # Degenerate corpora (too few or many duplicate vectors) can make IVF
-                # training fail; fall back to exact flat rather than aborting indexing.
-                logger.warning(
-                    "IVF training failed (%s); falling back to flat index.", exc
-                )
+        Holds the index lock for the whole swap so a concurrent search never observes a
+        half-built index. This is rare (model change, or the one-time flat->ivf upgrade),
+        so briefly stalling reads is an acceptable price for correctness.
+        """
+        with self._lock:
+            n = store.total_chunks()
+            kind = self._choose_kind(n)
+            if n == 0:
+                self._index = self._empty_flat(self.dim)
+                self.kind = "flat"
+                self.save()
+                return
+
+            if kind == "ivf":
+                # IVF needs all training vectors up front.
+                all_ids, all_vecs = [], []
+                for ids, vecs in store.iter_vectors():
+                    all_ids.append(ids)
+                    all_vecs.append(_normalized(vecs))
+                ids = np.concatenate(all_ids)
+                vecs = np.vstack(all_vecs)
+                try:
+                    self._index = self._build_ivf(ids, vecs)
+                    self.kind = "ivf"
+                except Exception as exc:
+                    # Degenerate corpora (too few or many duplicate vectors) can make IVF
+                    # training fail; fall back to exact flat rather than aborting indexing.
+                    logger.warning(
+                        "IVF training failed (%s); falling back to flat index.", exc
+                    )
+                    index = self._empty_flat(self.dim)
+                    index.add_with_ids(vecs, np.ascontiguousarray(ids))
+                    self._index = index
+                    self.kind = "flat"
+            else:
                 index = self._empty_flat(self.dim)
-                index.add_with_ids(vecs, np.ascontiguousarray(ids))
+                for ids, vecs in store.iter_vectors():
+                    index.add_with_ids(_normalized(vecs), np.ascontiguousarray(ids))
                 self._index = index
                 self.kind = "flat"
-        else:
-            index = self._empty_flat(self.dim)
-            for ids, vecs in store.iter_vectors():
-                index.add_with_ids(_normalized(vecs), np.ascontiguousarray(ids))
-            self._index = index
-            self.kind = "flat"
-            logger.info("Built flat index: %d vectors", n)
-        self.save()
+                logger.info("Built flat index: %d vectors", n)
+            self.save()
 
     def ensure_consistent(self, store: "SQLiteStore") -> None:
         """Rebuild from SQLite if the cached index disagrees with the store.

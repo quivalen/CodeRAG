@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Set
+from typing import TYPE_CHECKING, Optional, Set
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
@@ -25,12 +25,15 @@ logger = logging.getLogger(__name__)
 
 
 class _Handler(FileSystemEventHandler):
-    def __init__(self, pending: Set[str], lock: threading.Lock) -> None:
+    def __init__(
+        self, pending: Set[str], lock: threading.Lock, all_text: bool = False
+    ) -> None:
         self._pending = pending
         self._lock = lock
+        self._all_text = all_text
 
     def _note(self, path: str) -> None:
-        if path and detect_language(path):
+        if path and detect_language(path, all_text=self._all_text):
             with self._lock:
                 self._pending.add(path)
 
@@ -52,19 +55,27 @@ class _Handler(FileSystemEventHandler):
             self._note(str(getattr(event, "dest_path", "")))
 
 
-def watch(cr: "CodeRAG", debounce: float = 0.5) -> None:
-    """Block, keeping ``cr``'s index in sync with its watched directory until Ctrl-C."""
+def watch(
+    cr: "CodeRAG",
+    debounce: float = 0.5,
+    stop_event: Optional[threading.Event] = None,
+) -> None:
+    """Keep ``cr``'s index in sync with its watched directory.
+
+    Blocks until Ctrl-C, or until ``stop_event`` is set — which lets the watcher run on a
+    background thread (e.g. inside the MCP server) and be shut down cleanly.
+    """
     root = cr.config.watched_dir
     pending: Set[str] = set()
     lock = threading.Lock()
-    handler = _Handler(pending, lock)
+    handler = _Handler(pending, lock, all_text=cr.config.index_all_text)
     observer = Observer()
     observer.schedule(handler, str(root), recursive=True)
     observer.start()
     logger.info("Watching %s for changes (Ctrl-C to stop)...", root)
 
     try:
-        while True:
+        while stop_event is None or not stop_event.is_set():
             time.sleep(debounce)
             with lock:
                 batch = set(pending)

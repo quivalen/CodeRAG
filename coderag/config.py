@@ -117,6 +117,12 @@ class Config:
     # --- What to index ---
     languages: Tuple[str, ...] = DEFAULT_LANGUAGES
     ignore_globs: Tuple[str, ...] = DEFAULT_IGNORE_GLOBS
+    # Index any UTF-8-decodable file as plain text, even with an unknown/absent extension
+    # (Dockerfile, Makefile, LICENSE, .log, ...). Off by default so code repos aren't
+    # polluted; turn on (CODERAG_INDEX_ALL_TEXT / `coderag mcp --all-text`) to make
+    # CodeRAG a general document/file-directory search engine. Binary files are still
+    # skipped (NUL-byte sniff in the indexer).
+    index_all_text: bool = False
     max_file_bytes: int = 1_000_000  # skip files larger than this
     max_chunk_lines: int = 200  # split oversized symbols into windows above this
     window_lines: int = 60  # fallback line-window size
@@ -181,6 +187,18 @@ class Config:
     # access. Never use "*": the API can read indexed source and file contents, so a
     # wildcard lets any website the user visits exfiltrate them via the browser.
     cors_origins: Tuple[str, ...] = ()
+
+    # --- MCP server surface (optional [mcp] surface) ---
+    # `coderag mcp` runs a persistent, warm process so the embedding model loads once and
+    # every query is fast — the win over an agent's cold, repeated grep/read loop. By
+    # default it indexes the watched dir on startup (in the background, so the server is
+    # responsive immediately) and keeps it live via the filesystem watcher, so an agent
+    # gets fresh results with zero manual steps.
+    mcp_auto_index: bool = True
+    mcp_watch: bool = True
+    # Lines of a chunk returned in a search_code snippet by default (the agent can request
+    # the full text, or fetch a precise range via get_file) — keeps responses token-cheap.
+    mcp_snippet_lines: int = 12
 
     # --- Demo mode (public, untrusted UI) ---
     # When on, the Streamlit UI shows a notice, hides the Reindex button, and limits
@@ -252,6 +270,12 @@ class Config:
             ),
             api_key=os.getenv("CODERAG_API_KEY"),
             cors_origins=_env_tuple("CODERAG_CORS_ORIGINS", cls.cors_origins),
+            index_all_text=_env_bool("CODERAG_INDEX_ALL_TEXT", cls.index_all_text),
+            mcp_auto_index=_env_bool("CODERAG_MCP_AUTO_INDEX", cls.mcp_auto_index),
+            mcp_watch=_env_bool("CODERAG_MCP_WATCH", cls.mcp_watch),
+            mcp_snippet_lines=_env_int(
+                "CODERAG_MCP_SNIPPET_LINES", cls.mcp_snippet_lines
+            ),
             demo_mode=_env_bool("CODERAG_DEMO_MODE", cls.demo_mode),
             demo_max_answers=_env_int("CODERAG_DEMO_MAX_ANSWERS", cls.demo_max_answers),
             demo_cooldown_seconds=_env_int(

@@ -49,12 +49,49 @@ EXTENSION_TO_LANGUAGE = {
     ".json": "json",
     ".cfg": "ini",
     ".ini": "ini",
+    # Common markup/web/config text — searchable in most repos, line-window chunked.
+    ".xml": "xml",
+    ".html": "html",
+    ".htm": "html",
+    ".css": "css",
+    ".scss": "scss",
+    ".less": "less",
+    ".vue": "vue",
+    ".svelte": "svelte",
+    ".properties": "properties",
+    ".gradle": "gradle",
+}
+
+# Well-known text files that have no (or an unconventional) extension. Matched on the
+# lowercased file *name* when the extension lookup misses.
+FILENAME_TO_LANGUAGE = {
+    "dockerfile": "dockerfile",
+    "makefile": "make",
+    "license": "text",
+    "notice": "text",
+    "readme": "text",
+    "codeowners": "text",
+    ".env": "text",
+    ".gitignore": "text",
+    ".dockerignore": "text",
 }
 
 
-def detect_language(path: str | Path) -> Optional[str]:
-    """Return the language for ``path``, or ``None`` if it should not be indexed."""
-    return EXTENSION_TO_LANGUAGE.get(Path(path).suffix.lower())
+def detect_language(path: str | Path, *, all_text: bool = False) -> Optional[str]:
+    """Return the language for ``path``, or ``None`` if it should not be indexed.
+
+    With ``all_text=True`` any unrecognized file is treated as plain ``"text"`` so a whole
+    directory (docs, notes, config) becomes searchable, not just code. Binary files are
+    still rejected later by the indexer's NUL-byte sniff, so this stays safe.
+    """
+    p = Path(path)
+    lang = EXTENSION_TO_LANGUAGE.get(p.suffix.lower())
+    if lang:
+        return lang
+    lang = FILENAME_TO_LANGUAGE.get(p.name.lower())
+    if lang:
+        return lang
+    return "text" if all_text else None
 
 
 def extensions_for(languages: Iterable[str]) -> List[str]:

@@ -193,6 +193,27 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    try:
+        from coderag.surfaces.mcp_server import run_mcp
+    except ImportError:
+        print(
+            "The MCP server needs extra deps. Install with: pip install 'coderag[mcp]'"
+        )
+        return 1
+    cfg = _build_config(args)
+    if args.all_text:
+        cfg = cfg.with_overrides(index_all_text=True)
+    cr = CodeRAG(cfg)
+    run_mcp(
+        cr,
+        transport=args.transport,
+        auto_index=not args.no_index,
+        watch=not args.no_watch,
+    )
+    return 0
+
+
 def cmd_ui(args: argparse.Namespace) -> int:
     try:
         from coderag.surfaces.webui import run_ui
@@ -325,6 +346,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=8000)
     _add_common(p_serve)
     p_serve.set_defaults(func=cmd_serve)
+
+    p_mcp = sub.add_parser(
+        "mcp",
+        help="Run the MCP server so AI agents (Claude Code/Codex/Cursor) can search "
+        "this workspace instead of grepping.",
+    )
+    p_mcp.add_argument(
+        "--transport",
+        choices=("stdio", "sse", "streamable-http"),
+        default="stdio",
+        help="MCP transport (default stdio — how editors/agents launch servers).",
+    )
+    p_mcp.add_argument(
+        "--no-index",
+        action="store_true",
+        help="Don't index the workspace on startup; use the existing index as-is.",
+    )
+    p_mcp.add_argument(
+        "--no-watch",
+        action="store_true",
+        help="Don't keep the index live with the filesystem watcher.",
+    )
+    p_mcp.add_argument(
+        "--all-text",
+        action="store_true",
+        help="Index any text file, not just code (docs/notes/config) — for a plain "
+        "file directory, not only a code repo.",
+    )
+    _add_common(p_mcp)
+    p_mcp.set_defaults(func=cmd_mcp)
 
     p_ui = sub.add_parser("ui", help="Launch the built-in web UI.")
     p_ui.add_argument(

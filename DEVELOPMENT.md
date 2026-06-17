@@ -30,7 +30,7 @@ coderag/
 │   ├── sqlite_store.py #   files/chunks/vectors + FTS5 lexical search
 │   └── vector_index.py #   FaissVectorIndex: Flat (exact) / IVF (scale)
 ├── retrieval/          # Hybrid search: dense + BM25, fused with RRF
-└── surfaces/           # cli.py · http_api.py (FastAPI) · webui.py
+└── surfaces/           # cli.py · http_api.py (FastAPI) · webui.py · mcp_server.py (MCP)
 ```
 
 ### Design invariants (don't break these)
@@ -41,9 +41,14 @@ coderag/
 - **`chunks.id` is the FAISS id and is `AUTOINCREMENT`** — ids are never reused, which keeps
   a stale cache from resurrecting deleted content.
 - **Delete-before-add.** A changed file's old chunks are removed from both SQLite and FAISS
-  before new ones are added (`Indexer._index_file`). This is the bug the old `monitor.py` had.
+  before new ones are added (`Indexer._write`). This is the bug the old `monitor.py` had.
 - **The embedding dimension comes from the provider**, never a hard-coded constant. A model
   change is detected via `meta.embed_dim` and triggers a clean rebuild.
+- **Writes serialize; reads don't block.** All indexing/deletion goes through one lock on the
+  `CodeRAG` facade (`_index_lock`), and `FaissVectorIndex` guards its own add/remove/search/
+  rebuild — so the MCP server's background index and live watcher run safely alongside
+  concurrent agent searches. Indexing may parallelize chunk+embed across `index_workers`
+  threads, but the SQLite/FAISS writes stay single-writer (`Indexer._write`).
 
 ## Quality gate
 
