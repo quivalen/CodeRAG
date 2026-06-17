@@ -224,11 +224,34 @@ ambiguous and the embedder already matches them well. So the code-side default i
 for larger repos where exact-string recall matters more. Off by default pending larger-repo
 validation; enable with `CODERAG_ADAPTIVE_FUSION=1`.
 
-> ⚠️ **This did NOT generalize — keep it off.** On `pydantic` (4 155-chunk corpus, commit-message
-> queries) adaptive *hurt* (MRR 0.286 vs hybrid 0.361): those queries embed exact API names, so
-> "lean dense for NL" is backwards. The dense-vs-BM25 ranking flips by repo/query style, and
-> **fixed 1:1 hybrid is the robust default.** Full write-up:
+> ⚠️ **First cut did not generalize — then was fixed.** The original classifier keyed on query
+> *shape* and mis-read prose queries that *name* a symbol. On `pydantic` (commit-message queries)
+> it leaned dense and *hurt* (MRR 0.286 vs hybrid 0.361). The classifier now detects identifiers
+> **embedded in prose** (`references_identifier`) and routes them to the neutral code weights, so
+> adaptive falls back to plain hybrid whenever a symbol is named. Full write-up:
 > [research/external-validation.md](research/external-validation.md).
+
+### Adaptive fusion, after the classifier fix
+
+The classifier fix removed the catastrophic regression the first cut had (on `pydantic`,
+adaptive went from **0.286 → 0.458 = hybrid**, no longer hurting). On two early datasets it
+looked like a clear win:
+
+```
+CodeRAG curated, symbol level          hybrid  dense  adaptive
+  natural-language queries (MRR)        0.581   0.675   0.706   ← beats both
+  identifier queries (MRR)              0.685   0.686   0.715   ← beats both
+
+pydantic, symbol level (172 cases, 22 071-chunk corpus)
+  dense 0.328 · bm25 0.398 · hybrid 0.458 · adaptive 0.458     ← equals hybrid (was 0.286)
+```
+
+⚠️ **But a 4-repo sweep (627 git-mined cases) shows it is *not* an aggregate win** — hybrid 0.442
+vs adaptive 0.423 MRR; adaptive is a wash on the well-powered repos and the big CodeRAG-curated
+gain turned out to be an artifact of unusually dense-friendly clean-NL queries (see the
+*Multi-repo evaluation* section below / PR adding it). So adaptive stays **off by default** — it's
+a **safe opt-in** (no catastrophic regression after this fix), not a default. Fixed 1:1 hybrid
+remains the default. Enable per-session with `CODERAG_ADAPTIVE_FUSION=1`.
 
 ## Dataset format
 

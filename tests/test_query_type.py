@@ -3,24 +3,53 @@
 from __future__ import annotations
 
 from coderag.api import CodeRAG
-from coderag.retrieval.query_type import fusion_weights, looks_like_identifier
+from coderag.retrieval.query_type import (
+    fusion_weights,
+    looks_like_identifier,
+    references_identifier,
+)
 from tests.conftest import write
 
 
 def test_identifier_queries_detected():
-    assert looks_like_identifier("fts_search")
-    assert looks_like_identifier("reciprocal_rank_fusion")
-    assert looks_like_identifier("HybridSearcher.search")
-    assert looks_like_identifier("getUserToken")  # camelCase
-    assert looks_like_identifier("authenticate(token)")  # call paren
+    assert references_identifier("fts_search")
+    assert references_identifier("reciprocal_rank_fusion")
+    assert references_identifier("HybridSearcher.search")
+    assert references_identifier("getUserToken")  # camelCase
+    assert references_identifier("authenticate(token)")  # call paren
+
+
+def test_identifier_embedded_in_prose_detected():
+    # The case external validation exposed: a prose query that names a symbol.
+    assert references_identifier("Fix tuple order in AliasGenerator.generate_aliases()")
+    assert references_identifier("why does build_context drop the last chunk")
+    assert references_identifier("update the `validate_token` helper")
 
 
 def test_natural_language_queries_detected():
-    assert not looks_like_identifier("where is retry backoff handled")
-    assert not looks_like_identifier("how does indexing work")
-    assert not looks_like_identifier("the auth flow")  # NL cue word
-    assert not looks_like_identifier("user authentication flow")  # 3 plain words
-    assert not looks_like_identifier("")
+    assert not references_identifier("where is retry backoff handled")
+    assert not references_identifier("how does indexing work")
+    assert not references_identifier("the auth flow")
+    assert not references_identifier("user authentication flow")
+    assert not references_identifier("")
+
+
+def test_prose_abbreviations_and_versions_are_not_identifiers():
+    # Common false positives that must NOT trip the dotted-path rule.
+    assert not references_identifier("fix the bug e.g. on startup")
+    assert not references_identifier("bump to version 3.11 support")
+
+
+def test_looks_like_identifier_alias():
+    assert looks_like_identifier is references_identifier
+
+
+def test_detection_is_linear_no_redos():
+    # A long adversarial run must be handled in linear time (the query is API-reachable).
+    # Quadratic backtracking on this input would take minutes; linear is milliseconds.
+    big = "a" * 200_000 + " "
+    assert references_identifier(big) is False
+    assert references_identifier(big + "needs_a_match") is True
 
 
 def test_fusion_weights_static_when_adaptive_off(config):

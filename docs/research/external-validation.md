@@ -61,10 +61,17 @@ evaporated. The robust configuration is exactly the **shipped defaults** — 1:1
 off, rerank opt-in. This is the harness earning its keep: it caught the overfitting before any
 of it became a default.
 
+> **Update — the regression was fixed, but adaptive still doesn't earn default-on.** The
+> classifier now detects identifiers *embedded in prose* (`references_identifier`) and routes
+> those queries to neutral weights, removing the catastrophic case (pydantic **0.286 → 0.458 =
+> hybrid**). However, a later **4-repo sweep** (coderag/flask/requests/click, 627 git-mined cases)
+> showed adaptive is **not** an aggregate win — hybrid 0.442 vs adaptive 0.423 MRR. The big
+> CodeRAG-curated adaptive gain was an artifact of dense-friendly clean-NL queries. So adaptive is
+> a **safe opt-in**, not a default; fixed 1:1 hybrid stays the default. See [../eval.md](../eval.md).
+
 **Actionable next steps** (none change a default):
-- Make `looks_like_identifier` smarter — detect identifiers *embedded* in prose queries (so
-  "Fix `AliasGenerator.generate_aliases`" routes BM25-up, not dense-up). That could make adaptive
-  fusion a net win across query styles instead of fragile.
+- ~~Make the classifier detect identifiers *embedded* in prose queries.~~ **Done** — see the
+  update above; adaptive now generalizes across both repos.
 - Test a **code-aware reranker** (`bge-reranker-base`, `jina-reranker-v2`) at scale on GPU —
   the only lever not yet fairly evaluated.
 - Build a multi-repo eval set (several external repos) so future tuning is judged on

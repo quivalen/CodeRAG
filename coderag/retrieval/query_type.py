@@ -1,14 +1,17 @@
 """Query-type detection for adaptive fusion weighting.
 
-Symbol-level evaluation showed that a fixed 1:1 dense/BM25 fusion is a compromise, not an
-optimum: on natural-language "where is X handled" queries the dense retriever is much
-stronger and equal-weight RRF *drags it down* with weak BM25, while on exact-identifier
-queries (``fts_search``, ``HybridSearcher.search``) the opposite holds. Routing the fusion
-weights by query type recovers most of that gap with a cheap, local heuristic.
+Symbol-level evaluation showed a fixed 1:1 dense/BM25 fusion is a compromise: on pure
+natural-language "where is X handled" queries the dense retriever is much stronger and
+equal-weight RRF drags it down with weak BM25. But the first cut keyed on query *shape*
+(short + code-looking) and mis-classified the common real case — a prose query that
+*mentions* a specific symbol, e.g. a commit message *"Fix tuple order in
+`AliasGenerator.generate_aliases()`"*. External validation (pydantic) showed leaning dense
+on those hurts, because the discriminating signal is the exact identifier BM25 matches.
 
-``looks_like_identifier`` is deliberately conservative: it only calls a query "code" when it
-is short *and* either a lone token or visibly code-shaped (snake_case, dotted path,
-camelCase, a call paren), and never when it contains natural-language cue words.
+So the routing question is simply: **does the query reference a specific code identifier?**
+If yes, keep fusion neutral (BM25 carries real signal); if it's pure prose, lean dense. This
+makes adaptive fusion fall back to plain hybrid whenever an identifier is named — it can only
+help pure-NL queries, never repeat the regression.
 """
 
 from __future__ import annotations
@@ -19,71 +22,71 @@ from typing import TYPE_CHECKING, Tuple
 if TYPE_CHECKING:
     from coderag.config import Config
 
-# Words that mark a query as natural language even if it's short.
-_NL_CUES = frozenset(
-    {
-        "where",
-        "how",
-        "what",
-        "why",
-        "when",
-        "which",
-        "who",
-        "is",
-        "are",
-        "was",
-        "were",
-        "does",
-        "do",
-        "did",
-        "can",
-        "the",
-        "a",
-        "an",
-        "to",
-        "of",
-        "in",
-        "for",
-        "on",
-        "and",
-        "or",
-        "with",
-    }
-)
-
-_CAMEL = re.compile(r"[a-z][A-Z]")
-_DOTTED = re.compile(r"[A-Za-z0-9_]\.[A-Za-z0-9_]")
+# Query-wide signals, both linear (disjoint character classes — no catastrophic backtracking
+# on the user-supplied query string): a `backtick`-quoted span, or a call ``word(``.
+_BACKTICK = re.compile(r"`[^`]+`")
+_CALL = re.compile(r"\w\(")
+# Punctuation stripped from a token before classifying it (query prose, not code).
+_STRIP = "`'\".,:;!?()[]{}<>"
 
 
-def looks_like_identifier(query: str) -> bool:
-    """True if ``query`` reads like an exact code/symbol lookup rather than prose."""
-    q = query.strip()
-    if not q:
-        return False
-    tokens = q.split()
-    if len(tokens) >= 4:
-        return False  # multi-word -> natural language
-    if {t.lower().strip("?.,:") for t in tokens} & _NL_CUES:
-        return False  # contains a natural-language cue word
-    code_shaped = (
-        "_" in q
-        or "(" in q
-        or _CAMEL.search(q) is not None
-        or _DOTTED.search(q) is not None
+def _is_snake_case(token: str) -> bool:
+    """An underscore flanked by alphanumerics, e.g. ``foo_bar`` (linear scan)."""
+    return any(
+        token[i] == "_" and token[i - 1].isalnum() and token[i + 1].isalnum()
+        for i in range(1, len(token) - 1)
     )
-    if len(tokens) == 1:
-        return True  # a lone token is treated as a literal-term lookup
-    return code_shaped  # 2-3 tokens only count as code when visibly code-shaped
+
+
+def _is_dotted_path(token: str) -> bool:
+    """Two adjacent identifier parts joined by a dot, e.g. ``Foo.bar`` — excludes ``e.g``/``3.11``."""
+    parts = token.split(".")
+    return any(
+        len(a) >= 2 and len(b) >= 2 and a.isidentifier() and b.isidentifier()
+        for a, b in zip(parts, parts[1:], strict=False)
+    )
+
+
+def _is_camel_case(token: str) -> bool:
+    """A lower→upper boundary, e.g. ``fooBar`` / ``AliasGenerator`` (linear scan)."""
+    return any(
+        a.islower() and b.isupper() for a, b in zip(token, token[1:], strict=False)
+    )
+
+
+def references_identifier(query: str) -> bool:
+    """True if ``query`` names a specific code identifier (even inside a prose sentence).
+
+    Uses linear token scanning rather than one backtracking regex, so it can't be turned into
+    a ReDoS by a crafted query (the query flows in from the HTTP API).
+    """
+    if not query:
+        return False
+    if _BACKTICK.search(query) or _CALL.search(query):
+        return True
+    for raw in query.split():
+        token = raw.strip(_STRIP)
+        if len(token) >= 2 and (
+            _is_snake_case(token) or _is_dotted_path(token) or _is_camel_case(token)
+        ):
+            return True
+    return False
+
+
+# Back-compat alias: the original name meant "is an identifier lookup"; the detection is now
+# "references an identifier", which subsumes the old behavior and also catches embedded ones.
+looks_like_identifier = references_identifier
 
 
 def fusion_weights(query: str, config: "Config") -> Tuple[float, float]:
     """Return ``(dense_weight, lexical_weight)`` for ``query``.
 
-    Without adaptive fusion this is just the configured static pair. With it on, weights tilt
-    toward dense for natural-language queries and toward BM25 for identifier-like queries.
+    Without adaptive fusion this is the configured static pair. With it on: a query that
+    references a specific identifier uses the (neutral by default) code weights — so BM25's
+    exact-match signal is kept; a pure natural-language query uses the dense-leaning weights.
     """
     if not config.adaptive_fusion:
         return config.dense_weight, config.lexical_weight
-    if looks_like_identifier(query):
+    if references_identifier(query):
         return config.code_dense_weight, config.code_lexical_weight
     return config.nl_dense_weight, config.nl_lexical_weight
