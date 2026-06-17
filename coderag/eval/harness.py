@@ -7,6 +7,7 @@ way to demonstrate that fusion beats either modality alone.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -160,6 +161,44 @@ def compare_modes(
             evaluate(searcher.search, cases, label="hybrid+rerank", ks=ks, level=level)
         )
     return results
+
+
+def mean_results(results: Sequence[EvalResult], *, label: str = "mean") -> EvalResult:
+    """Macro-average several results (same ks/level) into one.
+
+    Each input is weighted equally — so when averaging one mode across repos, a large repo
+    doesn't dominate. That's the right lens for *generalization*: a config should win on the
+    average of repos, not just the biggest one. ``n`` carries the total case count.
+    """
+    if not results:
+        raise ValueError("mean_results: no results to average")
+    ks = results[0].ks
+    m = len(results)
+    return EvalResult(
+        label=label,
+        level=results[0].level,
+        n=sum(r.n for r in results),
+        ks=ks,
+        recall={k: sum(r.recall[k] for r in results) / m for k in ks},
+        hit={k: sum(r.hit[k] for r in results) / m for k in ks},
+        ndcg={k: sum(r.ndcg[k] for r in results) / m for k in ks},
+        mrr=sum(r.mrr for r in results) / m,
+    )
+
+
+def aggregate_by_mode(
+    per_repo: "OrderedDict[str, Sequence[EvalResult]]", *, prefix: str = "mean"
+) -> List[EvalResult]:
+    """Group per-repo results by mode label and macro-average each across repos.
+
+    Returns one row per mode (in first-seen order), e.g. ``mean:hybrid``, ``mean:adaptive`` —
+    the aggregate view used to decide whether a config generalizes.
+    """
+    groups: "OrderedDict[str, List[EvalResult]]" = OrderedDict()
+    for results in per_repo.values():
+        for r in results:
+            groups.setdefault(r.label, []).append(r)
+    return [mean_results(rs, label=f"{prefix}:{mode}") for mode, rs in groups.items()]
 
 
 def format_table(results: Sequence[EvalResult]) -> str:

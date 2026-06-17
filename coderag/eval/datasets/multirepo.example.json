@@ -1,0 +1,14 @@
+[
+  {
+    "name": "coderag",
+    "watched_dir": ".",
+    "store_dir": ".coderag-eval",
+    "dataset": "coderag/eval/datasets/coderag_self_symbols.jsonl"
+  },
+  {
+    "name": "pydantic",
+    "watched_dir": "/tmp/pydantic",
+    "store_dir": "/tmp/pydantic/.coderag-eval",
+    "dataset": "/tmp/pydantic-sym.jsonl"
+  }
+]

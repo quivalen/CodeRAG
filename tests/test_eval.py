@@ -17,7 +17,13 @@ from coderag.eval import (
     load_dataset,
     save_dataset,
 )
-from coderag.eval.harness import best_label, format_table
+from coderag.eval.harness import (
+    EvalResult,
+    aggregate_by_mode,
+    best_label,
+    format_table,
+    mean_results,
+)
 from coderag.eval.metrics import hit_at_k, mrr, ndcg_at_k, recall_at_k
 from tests.conftest import write
 
@@ -188,6 +194,49 @@ def test_build_from_git_mines_changed_files(tmp_path: Path):
     assert cases[0].query == "add user authentication helper"
     assert cases[0].relevant_files == ["auth.py"]
     assert cases[0].source == "git"
+
+
+def _mk(label: str, mrr: float, n: int = 10) -> EvalResult:
+    ks = (1, 5)
+    return EvalResult(
+        label=label,
+        level="symbol",
+        n=n,
+        ks=ks,
+        recall={k: mrr for k in ks},
+        hit={k: mrr for k in ks},
+        ndcg={k: mrr for k in ks},
+        mrr=mrr,
+    )
+
+
+def test_mean_results_macro_averages():
+    out = mean_results(
+        [_mk("hybrid", 0.6, n=5), _mk("hybrid", 0.4, n=50)], label="mean"
+    )
+    assert out.label == "mean"
+    assert out.mrr == 0.5  # equal weight per repo, not per case
+    assert out.n == 55  # total cases carried through
+    assert out.recall[1] == 0.5
+
+
+def test_aggregate_by_mode_groups_across_repos():
+    per_repo = {
+        "repoA": [_mk("hybrid", 0.6), _mk("adaptive", 0.7)],
+        "repoB": [_mk("hybrid", 0.4), _mk("adaptive", 0.5)],
+    }
+    agg = aggregate_by_mode(per_repo)
+    by_label = {r.label: r.mrr for r in agg}
+    assert by_label == {"mean:hybrid": 0.5, "mean:adaptive": 0.6}
+    # First-seen mode order preserved.
+    assert [r.label for r in agg] == ["mean:hybrid", "mean:adaptive"]
+
+
+def test_mean_results_empty_raises():
+    import pytest
+
+    with pytest.raises(ValueError):
+        mean_results([])
 
 
 def test_extensions_for_uses_canonical_map():

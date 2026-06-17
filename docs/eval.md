@@ -249,9 +249,61 @@ pydantic, symbol level (172 cases, 22 071-chunk corpus)
 ⚠️ **But a 4-repo sweep (627 git-mined cases) shows it is *not* an aggregate win** — hybrid 0.442
 vs adaptive 0.423 MRR; adaptive is a wash on the well-powered repos and the big CodeRAG-curated
 gain turned out to be an artifact of unusually dense-friendly clean-NL queries (see the
-*Multi-repo evaluation* section below / PR adding it). So adaptive stays **off by default** — it's
-a **safe opt-in** (no catastrophic regression after this fix), not a default. Fixed 1:1 hybrid
-remains the default. Enable per-session with `CODERAG_ADAPTIVE_FUSION=1`.
+*Multi-repo evaluation* section below). So adaptive stays **off by default** — it's a **safe
+opt-in** (no catastrophic regression after this fix), not a default. Fixed 1:1 hybrid remains the
+default. Enable per-session with `CODERAG_ADAPTIVE_FUSION=1`.
+
+## Multi-repo evaluation (judging generalization)
+
+Single-repo tuning overfits — the [external-repo validation](research/external-validation.md)
+showed levers that won on CodeRAG reversing on `pydantic`. So a config should only be promoted
+to a **default** once it wins on the *average of several repos*. `scripts/bench_multirepo.py`
+runs the eval across a manifest of repos and prints each repo's table plus a **macro-averaged
+aggregate** (each repo weighted equally, so a big repo can't dominate):
+
+```bash
+python scripts/bench_multirepo.py --manifest repos.json --level symbol --adaptive --rerank
+```
+
+```json
+[
+  {"name": "coderag",  "watched_dir": ".",            "dataset": "coderag/eval/datasets/coderag_self_symbols.jsonl"},
+  {"name": "pydantic", "watched_dir": "/tmp/pydantic", "store_dir": "/tmp/pyd_store", "dataset": "/tmp/pyd_sym.jsonl"}
+]
+```
+
+Each entry reuses a prepared index + dataset (indexing is the slow part); pass `--index` to
+build them first and `--build` to mine a symbol dataset from git history. The aggregate rows are
+labelled `mean:<mode>`. See `coderag/eval/datasets/multirepo.example.json`. Programmatic API:
+`from coderag.eval import aggregate_by_mode, mean_results`.
+
+This is the gate for promoting **adaptive fusion** to default-on: it should be ≥ hybrid on the
+aggregate *and* on every individual repo before the default flips.
+
+### Result: adaptive fusion does **not** earn default-on
+
+Run across four repos (627 git-mined symbol-level cases, `bge-small`, with the embedded-identifier
+classifier):
+
+```
+                 coderag  flask  requests  click  | AGGREGATE (macro-avg, MRR)
+  dense           0.423   0.297   0.354    0.351  |  0.356
+  bm25            0.500   0.371   0.371    0.401  |  0.411
+  hybrid          0.564   0.363   0.415    0.427  |  0.442   ← best
+  adaptive        0.487   0.357   0.415    0.431  |  0.423
+  (cases)          13      219     126      269   |  627
+```
+
+**Hybrid 1:1 wins the aggregate (0.442) and is first-or-tied on every repo; adaptive does not
+clear the bar.** On the three well-powered repos adaptive ≈ hybrid (a wash), and it trails on the
+small/noisy coderag set. The large curated-CodeRAG adaptive win reported above was an artifact of
+unusually dense-friendly, clean natural-language queries; on realistic git-mined commit queries
+**dense is consistently the weakest modality**, so "lean dense for NL" stops paying off.
+
+**Decisions this locks in:** keep `adaptive_fusion` **off by default** (it's a safe opt-in after
+the classifier fix — no catastrophic regression — but not an aggregate win); keep **1:1 hybrid as
+the default**. The harness did its job: a single-repo "win" was correctly blocked from becoming a
+default. (Reranking across repos and a code-aware reranker remain the open levers.)
 
 ## Dataset format
 

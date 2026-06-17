@@ -21,17 +21,25 @@ The public pieces:
 from __future__ import annotations
 
 from coderag.eval.dataset import EvalCase, build_from_git, load_dataset, save_dataset
-from coderag.eval.harness import EvalResult, compare_modes, evaluate
+from coderag.eval.harness import (
+    EvalResult,
+    aggregate_by_mode,
+    compare_modes,
+    evaluate,
+    mean_results,
+)
 from coderag.eval.metrics import hit_at_k, mrr, ndcg_at_k, recall_at_k
 
 __all__ = [
     "EvalCase",
     "EvalResult",
+    "aggregate_by_mode",
     "build_from_git",
     "compare_modes",
     "evaluate",
     "hit_at_k",
     "load_dataset",
+    "mean_results",
     "mrr",
     "ndcg_at_k",
     "recall_at_k",
