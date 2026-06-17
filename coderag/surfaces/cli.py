@@ -126,9 +126,11 @@ def cmd_eval(args: argparse.Namespace) -> int:
         return 1
 
     ks = tuple(int(k) for k in args.ks.split(","))
-    # --rerank forces the optional two-stage cross-encoder on for this run.
+    # --rerank / --adaptive force the optional stages on for this run.
     if args.rerank:
         cfg = cfg.with_overrides(rerank=True)
+    if args.adaptive:
+        cfg = cfg.with_overrides(adaptive_fusion=True)
     cr = CodeRAG(cfg)
     cr.index()  # ensure the index is built / up to date before scoring
 
@@ -139,11 +141,24 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
             reranker = get_reranker(cfg)
         results = ev.compare_modes(
-            cr, cases, ks=ks, level=args.level, reranker=reranker
+            cr,
+            cases,
+            ks=ks,
+            level=args.level,
+            reranker=reranker,
+            adaptive=args.adaptive,
         )
     else:
-        label = "hybrid+rerank" if args.rerank else "hybrid"
-        results = [ev.evaluate(cr.search, cases, label=label, ks=ks, level=args.level)]
+        parts = ["hybrid"]
+        if args.adaptive:
+            parts = ["adaptive"]
+        if args.rerank:
+            parts.append("rerank")
+        results = [
+            ev.evaluate(
+                cr.search, cases, label="+".join(parts), ks=ks, level=args.level
+            )
+        ]
 
     if args.json:
         print(json.dumps([r.as_dict() for r in results], indent=2))
@@ -284,6 +299,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--rerank",
         action="store_true",
         help="Enable the local cross-encoder reranker (two-stage retrieve-then-rerank).",
+    )
+    p_eval.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="Enable query-type-aware fusion weighting (dense-up for NL, BM25-up for code).",
     )
     p_eval.add_argument(
         "--list-models",

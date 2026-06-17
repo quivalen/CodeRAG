@@ -51,6 +51,11 @@ def main() -> int:
         default="",
         help="Comma-separated reranker ids; one hybrid+rerank row per reranker.",
     )
+    ap.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="Also score an 'adaptive' row (query-type-aware fusion weighting).",
+    )
     args = ap.parse_args()
 
     repo = Path(args.repo).resolve()
@@ -80,7 +85,12 @@ def main() -> int:
 
                 default_reranker = get_reranker(cfg.with_overrides(rerank=True))
             for r in compare_modes(
-                cr, cases, ks=ks, level=args.level, reranker=default_reranker
+                cr,
+                cases,
+                ks=ks,
+                level=args.level,
+                reranker=default_reranker,
+                adaptive=args.adaptive,
             ):
                 r.label = _label(model, r.label)
                 rows.append(r)

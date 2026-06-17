@@ -121,25 +121,38 @@ def compare_modes(
     level: str = "file",
     modes: Sequence[Tuple[str, float, float]] = DEFAULT_MODES,
     reranker: Optional["Reranker"] = None,
+    adaptive: bool = False,
 ) -> List[EvalResult]:
     """Score dense-only vs BM25-only vs hybrid on the already-built index of ``cr``.
 
     The index is mode-independent — the dense/lexical weights only affect query-time RRF
     fusion — so we reuse one provider/store/vector index and just swap the fusion weights.
-    When ``reranker`` is given, an extra ``hybrid+rerank`` row is appended so the lift from
-    two-stage reranking is directly comparable on the same index.
+    When ``reranker`` is given, an extra ``hybrid+rerank`` row is appended; when ``adaptive``
+    is set, an ``adaptive`` row uses query-type-aware fusion weighting. All comparable on the
+    same index.
     """
     from coderag.retrieval.search import HybridSearcher
 
     results: List[EvalResult] = []
     for label, dense_w, lexical_w in modes:
-        cfg = cr.config.with_overrides(dense_weight=dense_w, lexical_weight=lexical_w)
+        # Fixed modes must isolate the weights, so force adaptive fusion off here.
+        cfg = cr.config.with_overrides(
+            dense_weight=dense_w, lexical_weight=lexical_w, adaptive_fusion=False
+        )
         searcher = HybridSearcher(cfg, cr.provider, cr.store, cr.vectors)
         results.append(
             evaluate(searcher.search, cases, label=label, ks=ks, level=level)
         )
+    if adaptive:
+        cfg = cr.config.with_overrides(adaptive_fusion=True)
+        searcher = HybridSearcher(cfg, cr.provider, cr.store, cr.vectors)
+        results.append(
+            evaluate(searcher.search, cases, label="adaptive", ks=ks, level=level)
+        )
     if reranker is not None:
-        cfg = cr.config.with_overrides(dense_weight=1.0, lexical_weight=1.0)
+        cfg = cr.config.with_overrides(
+            dense_weight=1.0, lexical_weight=1.0, adaptive_fusion=False
+        )
         searcher = HybridSearcher(
             cfg, cr.provider, cr.store, cr.vectors, reranker=reranker
         )

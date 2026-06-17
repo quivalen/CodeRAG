@@ -181,8 +181,9 @@ Three findings, all actionable:
    `dense` alone (0.675) *beats* `hybrid` (0.573): on NL queries BM25 is weak (0.427) and
    equal-weight RRF drags the strong dense ranking down. For the weaker jina-code, BM25 helps
    (hybrid 0.604 > dense 0.483). **Takeaway: fusion weights should depend on query type** —
-   weight dense up for natural-language queries, BM25 up for exact-identifier/code queries
-   (strategy §3). A fixed 1:1 is a compromise, not an optimum.
+   weight dense up for natural-language queries; a fixed 1:1 is a compromise, not an optimum.
+   (Implemented and validated below — note the "BM25-up for code" half of this intuition was
+   *refuted* by the data.)
 3. **Reranking improves top-1 precision.** `hybrid+rerank` lifts R@1 0.364 → 0.409 (+12%) over
    hybrid with the tiny ms-marco model — consistent with the git-mined result (+55% on 10
    noisier cases). The reranker reliably sharpens the top of the list; it operates on the
@@ -196,6 +197,32 @@ or a smaller candidate pool. The MiniLM default is the pragmatic local choice.
 **Bottom line for "win the eval":** the biggest lever found here is **query-type-aware fusion
 weighting** (finding 2), then **reranking for top-1** (finding 3) — not a bigger embedding
 model (finding 1). Validate these on a larger external repo next.
+
+### Adaptive fusion weighting (finding #2, implemented)
+
+`CODERAG_ADAPTIVE_FUSION=1` (or `coderag eval --adaptive`) routes the fusion weights by query
+type: a cheap local heuristic (`looks_like_identifier`) leans **dense** for natural-language
+queries and stays **neutral** for identifier-like ones. Validated on bge-small at symbol
+level against fixed 1:1 hybrid, on two 22-case sets:
+
+```
+NL queries (coderag_self_symbols.jsonl)     MRR    R@1    nDCG@10
+  hybrid (fixed 1:1)                         0.604  0.455  0.669
+  adaptive                                   0.674  0.545  0.722     ← +0.070 MRR, +20% R@1
+
+identifier queries (coderag_self_identifiers.jsonl)
+  hybrid (fixed 1:1)                         0.685  0.545  0.741
+  adaptive                                   0.685  0.545  0.741     ← unchanged (no regression)
+```
+
+So adaptive is a **Pareto improvement** over fixed hybrid here: big gain on NL, no loss on
+identifiers. **Honest caveat that shaped the defaults:** the literature's "BM25-up for code"
+intuition was *refuted* by the data — up-weighting BM25 for identifier queries actively hurt
+(MRR 0.685 → 0.613), because short/common identifiers (`search`, `index`) are lexically
+ambiguous and the embedder already matches them well. So the code-side default is **neutral
+(1:1)**, not BM25-leaning; BM25-leaning is left configurable (`CODERAG_CODE_LEXICAL_WEIGHT`)
+for larger repos where exact-string recall matters more. Off by default pending larger-repo
+validation; enable with `CODERAG_ADAPTIVE_FUSION=1`.
 
 ## Dataset format
 

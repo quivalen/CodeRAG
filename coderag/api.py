@@ -184,6 +184,7 @@ class CodeRAG:
             "index_type": self.vectors.kind,
             "rerank": self.config.rerank,
             "rerank_model": self.config.rerank_model if self.config.rerank else "",
+            "adaptive_fusion": self.config.adaptive_fusion,
             "store_dir": str(self.config.store_dir),
             "watched_dir": str(self.config.watched_dir),
             "total_files": stats.total_files,

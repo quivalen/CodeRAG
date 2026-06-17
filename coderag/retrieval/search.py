@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional
 from coderag.config import Config
 from coderag.embeddings import EmbeddingProvider
 from coderag.retrieval.fusion import reciprocal_rank_fusion
+from coderag.retrieval.query_type import fusion_weights
 from coderag.store.sqlite_store import SQLiteStore
 from coderag.store.vector_index import FaissVectorIndex
 from coderag.types import SearchHit
@@ -56,10 +57,12 @@ class HybridSearcher:
         lexical_ranked = [cid for cid, _ in self.store.fts_search(query, fetch_k)]
 
         # Fuse, then trim to the candidate pool (top_k, or deeper when reranking).
+        # Weights may adapt to the query type (dense-up for NL, BM25-up for identifiers).
+        dense_w, lexical_w = fusion_weights(query, self.config)
         fused = reciprocal_rank_fusion(
             [dense_ranked, lexical_ranked],
             k=self.config.rrf_k,
-            weights=[self.config.dense_weight, self.config.lexical_weight],
+            weights=[dense_w, lexical_w],
         )[:pool]
         if not fused:
             return []

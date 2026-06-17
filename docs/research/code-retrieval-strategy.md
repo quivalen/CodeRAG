@@ -131,12 +131,13 @@ bolt-on. Treat as a later experiment, not a v1 move.
 
 ## 3. Tune and route the hybrid fusion you already have
 
-> **Update (measured — now the #1 lever).** Symbol-level eval on this repo showed equal-weight
-> hybrid can *lose* to dense alone on NL queries: `bge-small` dense MRR 0.675 vs hybrid 0.573,
-> because weak BM25 (0.427) drags the strong dense ranking down via 1:1 RRF. For the weaker
-> jina-code, BM25 *helps* (hybrid 0.604 > dense 0.483). So fusion weighting should be
-> **query-type-aware** (dense-up for NL, BM25-up for identifiers) rather than fixed 1:1 — this
-> was the single biggest lever found, ahead of a bigger embedder. See [docs/eval.md](../eval.md).
+> **Update (implemented & validated).** Query-type-aware fusion weighting now exists
+> (`config.adaptive_fusion`, `coderag/retrieval/query_type.py`, `coderag eval --adaptive`). On
+> symbol-level eval it is a **Pareto improvement** over fixed 1:1 hybrid: NL queries +0.070 MRR
+> / +20% R@1 (leaning dense), identifier queries unchanged. **The "BM25-up for identifiers"
+> half of the hypothesis was refuted** — up-weighting BM25 there *hurt* (short identifiers are
+> lexically ambiguous; the embedder already matches them), so the code-side default is neutral.
+> Off by default pending larger-repo validation. See [docs/eval.md](../eval.md).
 
 CodeRAG already does dense + BM25 + RRF — the literature says that's the right foundation; the wins
 are in **routing and tuning**:

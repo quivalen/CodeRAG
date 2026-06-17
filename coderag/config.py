@@ -135,6 +135,22 @@ class Config:
     dense_weight: float = 1.0
     lexical_weight: float = 1.0
 
+    # --- Adaptive fusion weighting (query-type-aware) ---
+    # Off by default. When on, fusion weights tilt by query type: dense up for
+    # natural-language queries, BM25 up for exact-identifier/code queries (a fixed 1:1 is a
+    # compromise — see docs/eval.md). These pairs override dense_weight/lexical_weight only
+    # when adaptive_fusion is enabled.
+    adaptive_fusion: bool = False
+    # NL queries: lean dense (weak BM25 otherwise drags a strong dense ranking down).
+    nl_dense_weight: float = 1.0
+    nl_lexical_weight: float = 0.4
+    # Identifier/code queries: stay balanced. Up-weighting BM25 here *hurt* on this repo
+    # (short, common identifiers are lexically ambiguous, and the embedder already matches
+    # them well) — so the default is neutral, and BM25-leaning is left configurable for
+    # larger repos where exact-string recall matters more. See docs/eval.md.
+    code_dense_weight: float = 1.0
+    code_lexical_weight: float = 1.0
+
     # --- Reranking (optional two-stage retrieve-then-rerank) ---
     # Off by default so the zero-config engine stays tiny/fast. When on, the top
     # ``rerank_candidates`` fused hits are re-scored by a local cross-encoder and reordered.
@@ -209,6 +225,17 @@ class Config:
             rrf_k=_env_int("CODERAG_RRF_K", cls.rrf_k),
             dense_weight=_env_float("CODERAG_DENSE_WEIGHT", cls.dense_weight),
             lexical_weight=_env_float("CODERAG_LEXICAL_WEIGHT", cls.lexical_weight),
+            adaptive_fusion=_env_bool("CODERAG_ADAPTIVE_FUSION", cls.adaptive_fusion),
+            nl_dense_weight=_env_float("CODERAG_NL_DENSE_WEIGHT", cls.nl_dense_weight),
+            nl_lexical_weight=_env_float(
+                "CODERAG_NL_LEXICAL_WEIGHT", cls.nl_lexical_weight
+            ),
+            code_dense_weight=_env_float(
+                "CODERAG_CODE_DENSE_WEIGHT", cls.code_dense_weight
+            ),
+            code_lexical_weight=_env_float(
+                "CODERAG_CODE_LEXICAL_WEIGHT", cls.code_lexical_weight
+            ),
             rerank=_env_bool("CODERAG_RERANK", cls.rerank),
             rerank_model=_env_str("CODERAG_RERANK_MODEL", cls.rerank_model),
             rerank_candidates=_env_int(
