@@ -7,7 +7,8 @@ on:
     branches: [main, master, develop]
   workflow_dispatch:
 
-# Least privilege: this workflow only needs to read the repo.
+# Least privilege at the top level; jobs escalate to exactly what they need
+# (the Codecov upload needs id-token: write for its tokenless OIDC auth).
 permissions:
   contents: read
 
@@ -20,6 +21,9 @@ jobs:
   quality-and-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read    # checkout the repo
+      id-token: write   # OIDC token for Codecov's tokenless upload (3.12 leg)
     strategy:
       fail-fast: false
       matrix:
@@ -52,13 +56,24 @@ jobs:
 
       - name: Tests + coverage (offline — no model downloads, no network)
         run: |
-          pytest -m "not integration" --cov=coderag --cov-report=term-missing | tee coverage.txt
+          pytest -m "not integration" \
+            --cov=coderag --cov-report=term-missing --cov-report=xml | tee coverage.txt
           {
             echo "### Coverage — Python ${{ matrix.python-version }}"
             echo '```'
             tail -n 40 coverage.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Track coverage over time and surface the README badge. Tokenless OIDC upload
+      # for this public repo; only the 3.12 matrix leg uploads to avoid duplicates.
+      - name: Upload coverage to Codecov
+        if: matrix.python-version == '3.12'
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        with:
+          files: ./coverage.xml
+          use_oidc: true
+          fail_ci_if_error: false
 
   build:
     name: Build & check package
