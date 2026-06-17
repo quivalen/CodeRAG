@@ -138,6 +138,11 @@ bolt-on. Treat as a later experiment, not a v1 move.
 > half of the hypothesis was refuted** — up-weighting BM25 there *hurt* (short identifiers are
 > lexically ambiguous; the embedder already matches them), so the code-side default is neutral.
 > Off by default pending larger-repo validation. See [docs/eval.md](../eval.md).
+>
+> **Generalization update — refuted on a larger repo.** On `pydantic` adaptive *hurt* (MRR
+> 0.286 vs hybrid 0.361) because commit-message queries embed exact API names; the dense-vs-BM25
+> ranking flips by repo, and fixed 1:1 hybrid is the robust default. Keep adaptive off. See
+> [external-validation.md](external-validation.md).
 
 CodeRAG already does dense + BM25 + RRF — the literature says that's the right foundation; the wins
 are in **routing and tuning**:

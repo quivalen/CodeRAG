@@ -224,6 +224,12 @@ ambiguous and the embedder already matches them well. So the code-side default i
 for larger repos where exact-string recall matters more. Off by default pending larger-repo
 validation; enable with `CODERAG_ADAPTIVE_FUSION=1`.
 
+> ⚠️ **This did NOT generalize — keep it off.** On `pydantic` (4 155-chunk corpus, commit-message
+> queries) adaptive *hurt* (MRR 0.286 vs hybrid 0.361): those queries embed exact API names, so
+> "lean dense for NL" is backwards. The dense-vs-BM25 ranking flips by repo/query style, and
+> **fixed 1:1 hybrid is the robust default.** Full write-up:
+> [research/external-validation.md](research/external-validation.md).
+
 ## Dataset format
 
 JSONL, one case per line:
