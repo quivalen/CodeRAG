@@ -61,7 +61,7 @@
       {% if demo %}
       <div class="demo-banner">
         <span class="demo-dot" aria-hidden="true"></span>
-        <span><strong>Demo mode</strong> — search is unlimited; AI answers are capped at {{ demo_left }}/{{ demo_max }} this session ({{ demo_cooldown }}s between).</span>
+        <span><strong>Demo mode</strong> — instant local hybrid search, unlimited. AI-generated answers are a separate, optional step, capped at {{ demo_left }}/{{ demo_max }} this session ({{ demo_cooldown }}s between).</span>
       </div>
       {% endif %}
       {% block content %}{% endblock %}

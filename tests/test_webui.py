@@ -49,6 +49,7 @@ def test_search_renders_highlighted_hits(ui):
     assert "auth.py" in r.text
     assert 'class="highlight"' in r.text  # Pygments output present
     assert "/file?path=" in r.text  # citation links into the file viewer
+    assert "data-search-ms=" not in r.text  # speed badge is demo-only
 
 
 def test_filters_narrow_results(ui):
@@ -151,6 +152,16 @@ def test_demo_mode_banner_caps_and_hidden_reindex(tmp_path):
     rr = client.post("/reindex", follow_redirects=False)
     assert rr.status_code == 303 and "disabled" in rr.headers["location"].lower()
     assert cr.store.total_chunks() == n0
+
+
+def test_demo_mode_shows_search_speed_badge(tmp_path):
+    cr, client = _demo_client(tmp_path)
+    r = client.get("/", params={"q": "authenticate"})
+    # Demo mode surfaces retrieval speed and frames it as separate from AI answers.
+    assert "data-search-ms=" in r.text
+    assert "instant local" in r.text.lower()  # reworded demo banner
+    # The empty landing (no query, no results) shows no badge.
+    assert "data-search-ms=" not in client.get("/").text
 
 
 def test_demo_answer_quota_is_enforced(tmp_path):

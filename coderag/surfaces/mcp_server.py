@@ -212,8 +212,7 @@ def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
 def _warm_up(cr: "CodeRAG") -> None:
     """Load the engine + embedding model once at startup, not on the first query."""
     try:
-        cr.status()  # builds provider/store/vectors
-        cr.provider.embed_query("warm up")  # loads the model and JITs the query path
+        cr.warm()
     except Exception:  # pragma: no cover - warm-up is best-effort
         logger.exception("MCP warm-up failed (continuing).")
 

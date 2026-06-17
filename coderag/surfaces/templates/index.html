@@ -62,7 +62,16 @@
         <pre id="answer" class="answer" hidden></pre>
       </section>
     {% endif %}
-    <div class="results-head"><h2>{{ hits | length }} result{{ '' if hits | length == 1 else 's' }}</h2></div>
+    <div class="results-head">
+      <h2>{{ hits | length }} result{{ '' if hits | length == 1 else 's' }}</h2>
+      {% if demo and search_ms is defined %}
+      <span class="speed-badge" data-search-ms="{{ '%.0f' | format(search_ms) }}"
+            title="Local hybrid retrieval time — separate from the optional AI answer">
+        <span class="speed-ms">⚡ {{ '%.0f' | format(search_ms) }} ms</span>
+        {% if status %}<span class="speed-corpus">over {{ status.total_chunks }} chunks · {{ status.total_files }} files</span>{% endif %}
+      </span>
+      {% endif %}
+    </div>
     {% include "_results.html" %}
   {% else %}
     <div class="notice">No results for <strong>{{ q }}</strong> — try fewer or broader terms, or relax the filters.</div>

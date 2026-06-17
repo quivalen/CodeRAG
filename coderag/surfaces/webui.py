@@ -192,16 +192,20 @@ def _run_search(
     langs: List[str],
     kinds: List[str],
     path: Optional[str],
-) -> List[SearchHit]:
+) -> Tuple[List[SearchHit], float]:
     """Search, then post-filter. Fetches extra candidates when filters are active.
 
     ``search`` has no server-side filtering, so to keep filtered results useful we pull a
-    larger candidate set and narrow it down to ``k`` here.
+    larger candidate set and narrow it down to ``k`` here. Also returns the wall-clock
+    retrieval time in milliseconds — timed around the ``.search()`` call only (not
+    filtering or highlighting) — so the demo UI can show how fast the index answers.
     """
     filtering = bool(langs or kinds or path)
     fetch = max(k, 50) if filtering else k
+    t0 = time.perf_counter()
     hits = _searcher_for(cr, dense, lexical).search(query, fetch)
-    return _apply_filters(hits, langs, kinds, path)[:k]
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return _apply_filters(hits, langs, kinds, path)[:k], elapsed_ms
 
 
 # --- app factory ---
@@ -368,7 +372,7 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
             }
         )
         if q and q.strip():
-            hits = _run_search(
+            hits, search_ms = _run_search(
                 cr,
                 q.strip(),
                 k,
@@ -379,6 +383,7 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
                 path=path,
             )
             ctx["hits"] = _hit_views(hits)
+            ctx["search_ms"] = search_ms
             ctx["answer_qs"] = urlencode({"q": q.strip(), "k": k})
         resp = templates.TemplateResponse(request, "index.html", ctx)
         if demo:
@@ -498,6 +503,10 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
 def run_ui(cr: "CodeRAG", host: str = "127.0.0.1", port: int = 8501) -> None:
     import uvicorn
 
-    # Warm the index/provider so the first request isn't slow.
-    cr.status()
+    # Warm the index, provider, AND embedding model so the first request — and the demo's
+    # search-speed badge — reflect warm performance, not the one-off lazy model load.
+    try:
+        cr.warm()
+    except Exception:  # pragma: no cover - warm-up is best-effort
+        logger.exception("UI warm-up failed (continuing).")
     uvicorn.run(create_ui_app(cr), host=host, port=port)

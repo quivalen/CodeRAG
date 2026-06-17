@@ -174,6 +174,15 @@ class CodeRAG:
                 self.vectors.save()
         return len(removed)
 
+    def warm(self) -> None:
+        """Eagerly load the provider, store, vectors, and embedding model.
+
+        Done at server startup so the first query — and the demo UI's search-speed
+        badge — reflect warm performance, not the one-off lazy model load.
+        """
+        self.status()  # builds provider/store/vectors
+        self.provider.embed_query("warm up")  # loads the model + JITs the query path
+
     def status(self) -> dict:
         """Index statistics and provenance."""
         stats = self.store.stats()
