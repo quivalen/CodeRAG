@@ -90,6 +90,70 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    from coderag import eval as ev
+
+    cfg = _build_config(args)
+
+    # `coderag eval --list-models` — show recommended local embedding models.
+    if args.list_models:
+        from coderag.embeddings.models import format_models
+
+        print(format_models())
+        return 0
+
+    # `coderag eval build` — mine a dataset from the repo's git history.
+    if args.build:
+        from coderag.chunking.languages import extensions_for
+
+        cases = ev.build_from_git(
+            cfg.watched_dir,
+            max_cases=args.max_cases,
+            extensions=extensions_for(cfg.languages),
+        )
+        out = args.dataset or "coderag-eval.jsonl"
+        ev.save_dataset(cases, out)
+        print(f"Wrote {len(cases)} eval case(s) to {out}")
+        return 0 if cases else 1
+
+    if not args.dataset:
+        print("Provide --dataset PATH (or --build to mine one from git history).")
+        return 1
+    cases = ev.load_dataset(args.dataset)
+    if not cases:
+        print(f"No eval cases in {args.dataset}.")
+        return 1
+
+    ks = tuple(int(k) for k in args.ks.split(","))
+    # --rerank forces the optional two-stage cross-encoder on for this run.
+    if args.rerank:
+        cfg = cfg.with_overrides(rerank=True)
+    cr = CodeRAG(cfg)
+    cr.index()  # ensure the index is built / up to date before scoring
+
+    if args.compare:
+        reranker = None
+        if args.rerank:
+            from coderag.retrieval.rerank import get_reranker
+
+            reranker = get_reranker(cfg)
+        results = ev.compare_modes(
+            cr, cases, ks=ks, level=args.level, reranker=reranker
+        )
+    else:
+        label = "hybrid+rerank" if args.rerank else "hybrid"
+        results = [ev.evaluate(cr.search, cases, label=label, ks=ks, level=args.level)]
+
+    if args.json:
+        print(json.dumps([r.as_dict() for r in results], indent=2))
+    else:
+        from coderag.eval.harness import format_table
+
+        print(f"Eval: {len(cases)} case(s), level={args.level}\n")
+        print(format_table(results))
+    return 0
+
+
 def cmd_watch(args: argparse.Namespace) -> int:
     from coderag.watch import watch
 
@@ -180,6 +244,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_status = sub.add_parser("status", help="Show index statistics.")
     _add_common(p_status)
     p_status.set_defaults(func=cmd_status)
+
+    p_eval = sub.add_parser(
+        "eval",
+        help="Measure retrieval quality against a dataset (recall@k, MRR, nDCG).",
+    )
+    p_eval.add_argument(
+        "--dataset", help="JSONL dataset of query -> relevant files/symbols."
+    )
+    p_eval.add_argument(
+        "--build",
+        action="store_true",
+        help="Mine a dataset from git history into --dataset (default coderag-eval.jsonl).",
+    )
+    p_eval.add_argument(
+        "--max-cases",
+        type=int,
+        default=200,
+        help="Cap cases when building (default 200).",
+    )
+    p_eval.add_argument(
+        "--compare",
+        action="store_true",
+        help="Score dense-only vs BM25-only vs hybrid on one index.",
+    )
+    p_eval.add_argument(
+        "--level",
+        choices=("file", "symbol"),
+        default="file",
+        help="Localization granularity (default file).",
+    )
+    p_eval.add_argument(
+        "--ks", default="1,5,10", help="Comma-separated cutoffs (default 1,5,10)."
+    )
+    p_eval.add_argument("--json", action="store_true", help="Emit JSON.")
+    p_eval.add_argument("--quiet", action="store_true", help="Hide the progress bar.")
+    p_eval.add_argument(
+        "--rerank",
+        action="store_true",
+        help="Enable the local cross-encoder reranker (two-stage retrieve-then-rerank).",
+    )
+    p_eval.add_argument(
+        "--list-models",
+        action="store_true",
+        help="List recommended local embedding models for code search and exit.",
+    )
+    _add_common(p_eval)
+    p_eval.set_defaults(func=cmd_eval)
 
     p_watch = sub.add_parser(
         "watch", help="Index, then keep the index live on changes."

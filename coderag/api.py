@@ -93,10 +93,15 @@ class CodeRAG:
     @property
     def searcher(self) -> "HybridSearcher":
         if self._searcher is None:
+            from coderag.retrieval.rerank import get_reranker
             from coderag.retrieval.search import HybridSearcher
 
             self._searcher = HybridSearcher(
-                self.config, self.provider, self.store, self.vectors
+                self.config,
+                self.provider,
+                self.store,
+                self.vectors,
+                reranker=get_reranker(self.config),
             )
         return self._searcher
 
@@ -177,6 +182,8 @@ class CodeRAG:
             ),
             "llm_base_url": self.config.openai_base_url or "",
             "index_type": self.vectors.kind,
+            "rerank": self.config.rerank,
+            "rerank_model": self.config.rerank_model if self.config.rerank else "",
             "store_dir": str(self.config.store_dir),
             "watched_dir": str(self.config.watched_dir),
             "total_files": stats.total_files,

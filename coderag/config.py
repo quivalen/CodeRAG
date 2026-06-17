@@ -135,6 +135,13 @@ class Config:
     dense_weight: float = 1.0
     lexical_weight: float = 1.0
 
+    # --- Reranking (optional two-stage retrieve-then-rerank) ---
+    # Off by default so the zero-config engine stays tiny/fast. When on, the top
+    # ``rerank_candidates`` fused hits are re-scored by a local cross-encoder and reordered.
+    rerank: bool = False
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-12-v2"  # local ONNX cross-encoder
+    rerank_candidates: int = 50  # fused hits to rerank before trimming to top_k
+
     # --- Indexing throughput ---
     embed_batch_size: int = 64
     index_workers: int = 4
@@ -202,6 +209,11 @@ class Config:
             rrf_k=_env_int("CODERAG_RRF_K", cls.rrf_k),
             dense_weight=_env_float("CODERAG_DENSE_WEIGHT", cls.dense_weight),
             lexical_weight=_env_float("CODERAG_LEXICAL_WEIGHT", cls.lexical_weight),
+            rerank=_env_bool("CODERAG_RERANK", cls.rerank),
+            rerank_model=_env_str("CODERAG_RERANK_MODEL", cls.rerank_model),
+            rerank_candidates=_env_int(
+                "CODERAG_RERANK_CANDIDATES", cls.rerank_candidates
+            ),
             embed_batch_size=_env_int("CODERAG_EMBED_BATCH", cls.embed_batch_size),
             index_workers=_env_int("CODERAG_WORKERS", cls.index_workers),
             llm_provider=_env_str("CODERAG_LLM_PROVIDER", cls.llm_provider),

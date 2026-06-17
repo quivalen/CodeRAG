@@ -79,7 +79,14 @@ coderag watch                     # index, then keep it live as files change
 coderag serve --port 8000         # run the HTTP API  (needs [server])
 coderag ui                        # launch the web UI (needs [ui])
 coderag status                    # index stats (files, chunks, model, index type)
+coderag eval --dataset d.jsonl --compare  # retrieval quality: dense vs BM25 vs hybrid
 ```
+
+> **Measuring retrieval quality.** `coderag eval` is a built-in harness for "did we surface
+> the right file/symbol?" — recall@k, MRR, nDCG@k at file or symbol level, with a git-history
+> dataset miner (`--build`), a dense/BM25/hybrid comparison (`--compare`), and an optional
+> cross-encoder rerank stage (`--rerank`). See [`docs/eval.md`](docs/eval.md) and the strategy
+> writeup in [`docs/research/code-retrieval-strategy.md`](docs/research/code-retrieval-strategy.md).
 
 ### Python library
 

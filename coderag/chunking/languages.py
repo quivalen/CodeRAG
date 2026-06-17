@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, List, Optional
 
 # Languages for which we extract symbol-aware spans (function/class/method).
 # Python uses the stdlib ``ast``; the rest use tree-sitter.
@@ -55,3 +55,9 @@ EXTENSION_TO_LANGUAGE = {
 def detect_language(path: str | Path) -> Optional[str]:
     """Return the language for ``path``, or ``None`` if it should not be indexed."""
     return EXTENSION_TO_LANGUAGE.get(Path(path).suffix.lower())
+
+
+def extensions_for(languages: Iterable[str]) -> List[str]:
+    """File extensions that map to any of ``languages`` (the canonical reverse lookup)."""
+    wanted = set(languages)
+    return sorted(ext for ext, lang in EXTENSION_TO_LANGUAGE.items() if lang in wanted)

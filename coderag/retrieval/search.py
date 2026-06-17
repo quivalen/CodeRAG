@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict, List
+from typing import TYPE_CHECKING, Dict, List, Optional
 
 from coderag.config import Config
 from coderag.embeddings import EmbeddingProvider
@@ -11,6 +11,9 @@ from coderag.retrieval.fusion import reciprocal_rank_fusion
 from coderag.store.sqlite_store import SQLiteStore
 from coderag.store.vector_index import FaissVectorIndex
 from coderag.types import SearchHit
+
+if TYPE_CHECKING:
+    from coderag.retrieval.rerank import Reranker
 
 logger = logging.getLogger(__name__)
 
@@ -22,17 +25,23 @@ class HybridSearcher:
         provider: EmbeddingProvider,
         store: SQLiteStore,
         vectors: FaissVectorIndex,
+        reranker: Optional["Reranker"] = None,
     ) -> None:
         self.config = config
         self.provider = provider
         self.store = store
         self.vectors = vectors
+        self.reranker = reranker
 
     def search(self, query: str, top_k: int) -> List[SearchHit]:
         if not query or not query.strip():
             return []
 
-        fetch_k = max(self.config.fetch_k, top_k)
+        # When reranking, pull a deeper candidate pool to rerank, then trim to top_k.
+        pool = top_k
+        if self.reranker is not None:
+            pool = max(self.config.rerank_candidates, top_k)
+        fetch_k = max(self.config.fetch_k, pool)
 
         # Dense retrieval.
         qvec = self.provider.embed_query(query)
@@ -46,12 +55,12 @@ class HybridSearcher:
         # Lexical retrieval (BM25 over FTS5).
         lexical_ranked = [cid for cid, _ in self.store.fts_search(query, fetch_k)]
 
-        # Fuse and trim.
+        # Fuse, then trim to the candidate pool (top_k, or deeper when reranking).
         fused = reciprocal_rank_fusion(
             [dense_ranked, lexical_ranked],
             k=self.config.rrf_k,
             weights=[self.config.dense_weight, self.config.lexical_weight],
-        )[:top_k]
+        )[:pool]
         if not fused:
             return []
 
@@ -77,4 +86,21 @@ class HybridSearcher:
                     similarity=similarity.get(cid, 0.0),
                 )
             )
+
+        if self.reranker is not None:
+            hits = self._rerank(query, hits)
+        return hits[:top_k]
+
+    def _rerank(self, query: str, hits: List[SearchHit]) -> List[SearchHit]:
+        """Re-score candidates jointly with the query and sort by the new score.
+
+        The cross-encoder score replaces ``score`` (the relative ranking signal) so order
+        and score agree; ``similarity`` keeps the dense cosine for display.
+        """
+        if not hits or self.reranker is None:
+            return hits
+        scores = self.reranker.rerank(query, [h.text for h in hits])
+        for hit, s in zip(hits, scores, strict=False):
+            hit.score = float(s)
+        hits.sort(key=lambda h: h.score, reverse=True)
         return hits
