@@ -34,7 +34,8 @@ codebases**. Use it from the **CLI**, embed it as a **Python library**, self-hos
 - **Local-first, zero-key.** Default embeddings run locally via [fastembed](https://github.com/qdrant/fastembed) (ONNX, no PyTorch). Self-hosted, OpenAI, and Anthropic backends are all optional add-ons.
 - **Bring your own model platform.** Built for self-hosted and local models first (any OpenAI-compatible server — Ollama, vLLM, LM Studio, LocalAI), with first-class **OpenAI API** and **Anthropic API** support when you want it.
 - **Symbol-aware chunking.** Indexes *functions, classes, and methods* (Python via `ast`; JS/TS/Go/Rust/Java via tree-sitter), not crude fixed-size blocks — so results point at real code units with `file:line` citations.
-- **Hybrid retrieval.** Dense vector search **+** BM25 keyword search, fused with Reciprocal Rank Fusion. Great at both "what does this *mean*" and exact-identifier lookups.
+- **Hybrid retrieval, with optional reranking.** Dense vector search **+** BM25 keyword search, fused with Reciprocal Rank Fusion — great at both "what does this *mean*" and exact-identifier lookups. Add an optional local **cross-encoder reranker** (two-stage retrieve-then-rerank, `CODERAG_RERANK=1`, no API key) to sharpen the top results.
+- **Measured, not guessed.** A built-in **evaluation harness** (`coderag eval`) scores retrieval quality — recall@k, MRR, nDCG@k at file *or* symbol level — and can mine a benchmark straight from your git history. Every default (1:1 hybrid, reranker opt-in, adaptive fusion off) is the choice the harness validated, including across an external repo.
 - **Incremental & live.** Content-hashed indexing only re-embeds files that changed; a debounced watcher keeps the index current as you code. No duplicate or stale vectors.
 - **Built to scale.** Exact `Flat` search for small repos, automatic switch to approximate `IVF` past a threshold so it stays fast at 100k+ chunks.
 - **Four surfaces, one engine.** CLI · Python library · HTTP/REST · web UI — all thin wrappers over the same `CodeRAG` object.
@@ -84,9 +85,11 @@ coderag eval --dataset d.jsonl --compare  # retrieval quality: dense vs BM25 vs 
 
 > **Measuring retrieval quality.** `coderag eval` is a built-in harness for "did we surface
 > the right file/symbol?" — recall@k, MRR, nDCG@k at file or symbol level, with a git-history
-> dataset miner (`--build`), a dense/BM25/hybrid comparison (`--compare`), and an optional
-> cross-encoder rerank stage (`--rerank`). See [`docs/eval.md`](docs/eval.md) and the strategy
-> writeup in [`docs/research/code-retrieval-strategy.md`](docs/research/code-retrieval-strategy.md).
+> dataset miner (`--build [--level symbol]`), a dense/BM25/hybrid comparison (`--compare`), and
+> optional `--rerank` (cross-encoder) and `--adaptive` (query-type fusion weighting) stages. It
+> drives the project's tuning: defaults are kept only when the harness shows they hold up. See
+> [`docs/eval.md`](docs/eval.md) and the strategy writeup in
+> [`docs/research/code-retrieval-strategy.md`](docs/research/code-retrieval-strategy.md).
 
 ### Python library
 
