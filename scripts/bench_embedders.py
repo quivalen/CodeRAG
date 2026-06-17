@@ -44,7 +44,12 @@ def main() -> int:
     ap.add_argument(
         "--rerank",
         action="store_true",
-        help="Also score a hybrid+rerank row per model (local cross-encoder).",
+        help="Also score a hybrid+rerank row per model (default reranker).",
+    )
+    ap.add_argument(
+        "--rerank-models",
+        default="",
+        help="Comma-separated reranker ids; one hybrid+rerank row per reranker.",
     )
     args = ap.parse_args()
 
@@ -52,6 +57,7 @@ def main() -> int:
     cases = load_dataset(args.dataset)
     ks = tuple(int(k) for k in args.ks.split(","))
     models = [m.strip() for m in args.models.split(",") if m.strip()]
+    rerank_models = [m.strip() for m in args.rerank_models.split(",") if m.strip()]
 
     rows: list[EvalResult] = []
     for model in models:
@@ -66,16 +72,31 @@ def main() -> int:
             cr = CodeRAG(cfg)
             stats = cr.index()
             print(f"    {stats.total_files} files / {stats.total_chunks} chunks")
-            reranker = None
+
+            # Baseline modes (dense / bm25 / hybrid), plus default reranker if --rerank.
+            default_reranker = None
             if args.rerank:
                 from coderag.retrieval.rerank import get_reranker
 
-                reranker = get_reranker(cfg.with_overrides(rerank=True))
+                default_reranker = get_reranker(cfg.with_overrides(rerank=True))
             for r in compare_modes(
-                cr, cases, ks=ks, level=args.level, reranker=reranker
+                cr, cases, ks=ks, level=args.level, reranker=default_reranker
             ):
                 r.label = _label(model, r.label)
                 rows.append(r)
+
+            # One extra hybrid+rerank row per explicitly named reranker.
+            for rm in rerank_models:
+                from coderag.retrieval.rerank import CrossEncoderReranker
+
+                print(f"    reranking with {rm} ...")
+                reranker = CrossEncoderReranker(rm, cache_dir=cfg.cache_dir)
+                res = compare_modes(
+                    cr, cases, ks=ks, level=args.level, reranker=reranker, modes=()
+                )
+                for r in res:
+                    r.label = _label(model, f"rerank:{rm.split('/')[-1]}")
+                    rows.append(r)
             cr.close()
 
     from coderag.eval.harness import format_table

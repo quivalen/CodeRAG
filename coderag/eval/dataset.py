@@ -9,6 +9,7 @@ files that commit changed (that still exist at HEAD) become the ground truth.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,12 +101,17 @@ def build_from_git(
     max_files_per_commit: int = 5,
     min_query_len: int = 12,
     commit_scan_limit: int = 2000,
+    symbols: bool = False,
 ) -> List[EvalCase]:
     """Mine an eval dataset from a repo's commit history.
 
     For each non-merge commit, the subject line is the query and the changed files that
     (a) match ``extensions`` and (b) still exist at HEAD become the relevant set — so
     every ground-truth file is actually present in the index built from HEAD.
+
+    With ``symbols=True``, the functions/classes/methods touched by the commit (that still
+    exist at HEAD) are also recorded as ``relevant_symbols``, enabling the much harder —
+    and less saturation-prone — symbol-level eval (``coderag eval --level symbol``).
 
     Filtering mirrors SweRank/Agentless dataset construction: skip merges, reverts, and
     bot/automated commits; drop commits that touch too many files (``max_files_per_commit``
@@ -153,10 +159,16 @@ def build_from_git(
         if not files or len(files) > max_files_per_commit:
             continue
 
+        relevant_symbols: List[str] = []
+        if symbols:
+            for f in files:
+                relevant_symbols.extend(_changed_symbols(repo, sha, f))
+
         cases.append(
             EvalCase(
                 query=subject,
                 relevant_files=files,
+                relevant_symbols=sorted(set(relevant_symbols)),
                 id=sha[:12],
                 source="git",
             )
@@ -175,3 +187,81 @@ def _is_usable_query(subject: str, min_len: int) -> bool:
 def _is_bot(author: str) -> bool:
     low = author.lower()
     return "bot" in low or low in {"dependabot", "github-actions", "renovate"}
+
+
+# Unified-diff hunk header: @@ -old[,n] +new[,n] @@ — we only need the new-side range.
+_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def _diff_new_lines(repo: Path, sha: str, file: str) -> set[int]:
+    """Line numbers (new side) touched by ``sha`` in ``file``, from a zero-context diff."""
+    try:
+        diff = _git(repo, "show", "--unified=0", "--no-color", sha, "--", file)
+    except subprocess.CalledProcessError:
+        return set()
+    lines: set[int] = set()
+    for row in diff.splitlines():
+        m = _HUNK.match(row)
+        if not m:
+            continue
+        start = int(m.group(1))
+        count = int(m.group(2)) if m.group(2) is not None else 1
+        # Pure deletions (count 0) still implicate the symbol around the anchor line.
+        lines.update(range(start, start + max(count, 1)))
+    return lines
+
+
+def _symbols_covering(text: str, language: str, lines: set[int]) -> set[str]:
+    """Named symbols in ``text`` whose line span overlaps any of ``lines``."""
+    from coderag.chunking import chunk_file
+    from coderag.config import Config
+
+    if not text.strip() or not lines:
+        return set()
+    found: set[str] = set()
+    for chunk in chunk_file(text, language, Config()):
+        if chunk.symbol and chunk.kind != "window":
+            if any(chunk.start_line <= ln <= chunk.end_line for ln in lines):
+                found.add(chunk.symbol)
+    return found
+
+
+def _changed_symbols(repo: Path, sha: str, file: str) -> List[str]:
+    """Symbols a commit changed in ``file`` that still exist in the file at HEAD.
+
+    The change is mapped against the file content *at that commit* (so diff line numbers
+    line up), then intersected with the symbols present at HEAD so every ground-truth
+    symbol is actually retrievable from the current index.
+    """
+    from coderag.chunking.languages import detect_language
+
+    language = detect_language(file)
+    if language is None:
+        return []
+    changed_lines = _diff_new_lines(repo, sha, file)
+    if not changed_lines:
+        return []
+    try:
+        at_commit = _git(repo, "show", f"{sha}:{file}")
+    except subprocess.CalledProcessError:
+        return []
+    changed = _symbols_covering(at_commit, language, changed_lines)
+    if not changed:
+        return []
+    head_text = (repo / file).read_text(encoding="utf-8", errors="replace")
+    head_symbols = _all_symbols(head_text, language)
+    return sorted(changed & head_symbols)
+
+
+def _all_symbols(text: str, language: str) -> set[str]:
+    """All named symbols present in ``text`` (used as a HEAD-side existence check)."""
+    from coderag.chunking import chunk_file
+    from coderag.config import Config
+
+    if not text.strip():
+        return set()
+    return {
+        c.symbol
+        for c in chunk_file(text, language, Config())
+        if c.symbol and c.kind != "window"
+    }

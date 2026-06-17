@@ -110,6 +110,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
             cfg.watched_dir,
             max_cases=args.max_cases,
             extensions=extensions_for(cfg.languages),
+            symbols=args.level == "symbol",
         )
         out = args.dataset or "coderag-eval.jsonl"
         ev.save_dataset(cases, out)

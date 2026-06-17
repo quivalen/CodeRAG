@@ -87,4 +87,42 @@ def format_models() -> str:
         lines.append(f"{head}  {r[4]}")
         if i == 0:
             lines.append("  ".join("-" * w for w in widths) + "  " + "-" * len(r[4]))
+    lines.append("")
+    lines.append("Rerankers (set CODERAG_RERANK=1, CODERAG_RERANK_MODEL=<name>):")
+    rwidth = max(len(rr.name) for rr in RECOMMENDED_RERANKERS)
+    for rr in RECOMMENDED_RERANKERS:
+        lines.append(f"  {rr.name.ljust(rwidth)}  {f'{rr.size_gb:g}GB':>8}  {rr.note}")
     return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class RerankerInfo:
+    name: str  # fastembed TextCrossEncoder model id (pass via CODERAG_RERANK_MODEL)
+    size_gb: float
+    note: str
+
+
+# Local cross-encoder rerankers loadable via fastembed's TextCrossEncoder. The MiniLM
+# pair is web-trained (small/fast); bge/jina are larger and worth testing for code.
+RECOMMENDED_RERANKERS: Tuple[RerankerInfo, ...] = (
+    RerankerInfo(
+        "Xenova/ms-marco-MiniLM-L-12-v2",
+        0.12,
+        "Default. Tiny/fast (~30ms CPU); web-trained, not code-specific.",
+    ),
+    RerankerInfo(
+        "Xenova/ms-marco-MiniLM-L-6-v2",
+        0.08,
+        "Smallest/fastest MiniLM; slightly weaker than L-12.",
+    ),
+    RerankerInfo(
+        "BAAI/bge-reranker-base",
+        1.04,
+        "Larger, stronger general reranker; multilingual incl. code-ish text.",
+    ),
+    RerankerInfo(
+        "jinaai/jina-reranker-v2-base-multilingual",
+        1.11,
+        "Strong multilingual reranker with code in its training mix.",
+    ),
+)

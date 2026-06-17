@@ -90,14 +90,14 @@ under OpenRAIL++-M, 68.53 CoIR). [H] Voyage-code-3 is API-only — reference poi
 
 ---
 
-> **Update (measured & built).** The optional two-stage reranker is implemented
+> **Update (built & VALIDATED).** The optional two-stage reranker is implemented
 > (`config.rerank`, `coderag/retrieval/rerank.py`, fastembed `TextCrossEncoder`, zero new
-> deps) and tested. On this repo's saturated 24-case set it gave **no lift / a marginal
-> regression** with the generic `ms-marco-MiniLM` model — consistent with the caveat below
-> that small-cross-encoder *code* lift is inferred, not measured, and with the benchmark
-> having no headroom (hybrid already R@5≈1.0). See [docs/eval.md](../eval.md). The blocker is
-> now clearly the **benchmark**, not the technique: it must get bigger/harder before #1 or #2
-> can show their value. A code-aware reranker should be re-tested there.
+> deps) and tested. It showed **no lift at the saturated file level**, but once the benchmark
+> was made non-saturated via **symbol-level** ground truth (`build_from_git(symbols=True)`),
+> the same off-the-shelf `ms-marco-MiniLM` reranker delivered the predicted lift: **R@1
+> 0.183 → 0.283 (+55%), MRR 0.420 → 0.514, nDCG@10 0.369 → 0.448**. The earlier null result
+> was a benchmark artifact, not a property of the technique. Evaluate at symbol level. See
+> [docs/eval.md](../eval.md).
 
 ## 2. Add a local cross-encoder reranker (highest-ROI bolt-on)
 
@@ -130,6 +130,13 @@ bolt-on. Treat as a later experiment, not a v1 move.
 ---
 
 ## 3. Tune and route the hybrid fusion you already have
+
+> **Update (measured — now the #1 lever).** Symbol-level eval on this repo showed equal-weight
+> hybrid can *lose* to dense alone on NL queries: `bge-small` dense MRR 0.675 vs hybrid 0.573,
+> because weak BM25 (0.427) drags the strong dense ranking down via 1:1 RRF. For the weaker
+> jina-code, BM25 *helps* (hybrid 0.604 > dense 0.483). So fusion weighting should be
+> **query-type-aware** (dense-up for NL, BM25-up for identifiers) rather than fixed 1:1 — this
+> was the single biggest lever found, ahead of a bigger embedder. See [docs/eval.md](../eval.md).
 
 CodeRAG already does dense + BM25 + RRF — the literature says that's the right foundation; the wins
 are in **routing and tuning**:

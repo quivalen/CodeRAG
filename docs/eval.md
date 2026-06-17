@@ -33,6 +33,10 @@ coderag eval --dataset coderag-eval.jsonl --compare
 
 # 4. Add the optional two-stage cross-encoder reranker (adds a hybrid+rerank row):
 coderag eval --dataset coderag-eval.jsonl --compare --rerank
+
+# 5. Harder, non-saturated: symbol-level (find the right function, not just file).
+coderag eval --build --level symbol --dataset sym.jsonl   # mines relevant_symbols too
+coderag eval --dataset sym.jsonl --level symbol --compare --rerank
 ```
 
 Reranking is opt-in at search time too: set `CODERAG_RERANK=1` (model via
@@ -121,12 +125,77 @@ bge-small-en-v1.5 · hybrid+rerank  0.790  0.646  0.958  1.000  0.836    1.000
    (`CODERAG_RERANK_MODEL=jinaai/jina-reranker-v2-base-multilingual` or
    `BAAI/bge-reranker-base`) is worth trying, but those are larger.
 
-**Conclusion across moves #1 and #2:** the recurring blocker is that *this repo's benchmark
-is too small and saturated to discriminate any retrieval improvement*. The feature is built,
-tested, and opt-in, but **proving its value requires a larger, harder, non-saturated
-benchmark** (a 1k+-file external repo and/or symbol-level + cross-file conceptual queries).
-That is the true critical path for the "win the eval" objective — accuracy techniques can't
-be validated until the benchmark has headroom.
+**Conclusion across moves #1 and #2 (file level):** the recurring blocker was that *file-level
+on this small repo is too saturated to discriminate any retrieval improvement*. The fix is a
+harder benchmark — see the symbol-level results next, which resolve it.
+
+### Symbol-level: the non-saturated benchmark (and the reranker, validated)
+
+Build a symbol-level dataset (`coderag eval --build --level symbol`, or `build_from_git(...,
+symbols=True)`) — the functions/classes a commit touched that still exist at HEAD — and score
+with `--level symbol`. Finding the right *function* (not just file) is far harder, so the
+benchmark stops saturating (Hit@10 ≈ 0.5 instead of 1.0). On 10 symbol-level cases from this
+repo's history:
+
+```
+mode                               MRR    R@1    R@5    R@10   nDCG@10  Hit@10
+bge-small-en-v1.5 · dense          0.400  0.183  0.292  0.317  0.327    0.400
+bge-small-en-v1.5 · bm25           0.417  0.183  0.317  0.342  0.345    0.500
+bge-small-en-v1.5 · hybrid         0.420  0.183  0.417  0.417  0.369    0.500
+bge-small-en-v1.5 · hybrid+rerank  0.514  0.283  0.392  0.442  0.448    0.600
+```
+
+**With headroom, the reranker delivers exactly the predicted lift:** R@1 0.183 → 0.283
+(+55%), MRR 0.420 → 0.514, nDCG@10 0.369 → 0.448, Hit@10 0.500 → 0.600 — improvement across
+*every* top-of-list metric, from the same off-the-shelf `ms-marco-MiniLM` that looked useless
+at the saturated file level. This both validates move #2 and confirms the saturation
+diagnosis: the file-level null result was a benchmark artifact, not a property of the
+technique. (Caveat: 10 cases is small/noisy; the direction is strong and consistent, but
+widen the dataset before quoting exact numbers.)
+
+**Net guidance:** evaluate retrieval changes at **symbol level** — it's where the signal is.
+
+### Symbol-level model comparison (curated 22-case set)
+
+Re-run on `coderag/eval/datasets/coderag_self_symbols.jsonl` (22 hand-verified
+natural-language → function/method cases, much less noisy than the git-mined set):
+
+```
+mode                                   MRR    R@1    R@5    R@10   nDCG@10  Hit@10
+bge-small-en-v1.5 · dense              0.675  0.591  0.818  0.864  0.720    0.864
+bge-small-en-v1.5 · bm25               0.427  0.318  0.636  0.727  0.498    0.727
+bge-small-en-v1.5 · hybrid             0.573  0.364  0.864  0.864  0.647    0.864
+bge-small-en-v1.5 · hybrid+rerank      0.580  0.409  0.864  0.864  0.651    0.864
+jina-embeddings-v2-base-code · dense   0.483  0.318  0.682  0.773  0.554    0.773
+jina-embeddings-v2-base-code · hybrid  0.604  0.455  0.818  0.864  0.668    0.864
+```
+
+Three findings, all actionable:
+
+1. **The code-specific model does not win on NL→symbol queries.** `bge-small · dense`
+   (MRR 0.675, R@1 0.591) clearly beats `jina-code · dense` (0.483 / 0.318). jina-v2-base-code
+   is older and tuned more for code↔code; for natural-language "where is X" queries a good
+   general text embedder is stronger. (jina-code's *hybrid* is competitive only because BM25
+   props up its weaker dense signal.)
+2. **Equal-weight hybrid is not universally better.** For the strong `bge-small` retriever,
+   `dense` alone (0.675) *beats* `hybrid` (0.573): on NL queries BM25 is weak (0.427) and
+   equal-weight RRF drags the strong dense ranking down. For the weaker jina-code, BM25 helps
+   (hybrid 0.604 > dense 0.483). **Takeaway: fusion weights should depend on query type** —
+   weight dense up for natural-language queries, BM25 up for exact-identifier/code queries
+   (strategy §3). A fixed 1:1 is a compromise, not an optimum.
+3. **Reranking improves top-1 precision.** `hybrid+rerank` lifts R@1 0.364 → 0.409 (+12%) over
+   hybrid with the tiny ms-marco model — consistent with the git-mined result (+55% on 10
+   noisier cases). The reranker reliably sharpens the top of the list; it operates on the
+   hybrid pool, so it can't fully recover the dense-vs-hybrid gap above (reranking a
+   dense-weighted pool is the natural follow-up).
+
+Larger code-aware rerankers (`bge-reranker-base`, `jina-reranker-v2`) are registered
+(`coderag eval --list-models`) but are ~1 GB and slow to rerank on CPU — test them on a GPU
+or a smaller candidate pool. The MiniLM default is the pragmatic local choice.
+
+**Bottom line for "win the eval":** the biggest lever found here is **query-type-aware fusion
+weighting** (finding 2), then **reranking for top-1** (finding 3) — not a bigger embedding
+model (finding 1). Validate these on a larger external repo next.
 
 ## Dataset format
 

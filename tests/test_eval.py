@@ -216,3 +216,53 @@ def test_build_from_git_skips_merges_and_short_subjects(tmp_path: Path):
     git("commit", "-q", "-m", "wip")  # too short -> filtered out
 
     assert build_from_git(repo, max_cases=10, min_query_len=12) == []
+
+
+def test_build_from_git_extracts_changed_symbols(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "Tester")
+    git("config", "commit.gpgsign", "false")
+    write(
+        repo / "m.py",
+        "def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n",
+    )
+    git("add", "-A")
+    git("commit", "-q", "-m", "initial two functions")
+    # Change only beta's body -> only beta should be reported as changed.
+    write(
+        repo / "m.py",
+        "def alpha():\n    return 1\n\n\ndef beta():\n    return 22\n",
+    )
+    git("add", "-A")
+    git("commit", "-q", "-m", "tweak beta return value")
+
+    cases = build_from_git(repo, max_cases=10, symbols=True, min_query_len=5)
+    latest = next(c for c in cases if c.id and c.query.startswith("tweak beta"))
+    assert latest.relevant_files == ["m.py"]
+    assert latest.relevant_symbols == ["beta"]  # alpha untouched
+
+
+def test_build_from_git_symbols_off_by_default(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "Tester")
+    git("config", "commit.gpgsign", "false")
+    write(repo / "m.py", "def alpha():\n    return 1\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "add alpha function")
+
+    cases = build_from_git(repo, max_cases=10)  # symbols=False
+    assert cases[0].relevant_symbols == []
