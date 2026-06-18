@@ -13,6 +13,7 @@
 [![Docker](https://github.com/Neverdecel/CodeRAG/actions/workflows/docker-beta.yml/badge.svg?branch=master)](https://github.com/Neverdecel/CodeRAG/actions/workflows/docker-beta.yml)
 [![GHCR](https://img.shields.io/badge/ghcr.io-coderag-2496ED?logo=docker&logoColor=white)](https://github.com/Neverdecel/CodeRAG/pkgs/container/coderag)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Neverdecel/CodeRAG/badge)](https://scorecard.dev/viewer/?uri=github.com/Neverdecel/CodeRAG)
+[![Live demo](https://img.shields.io/badge/live%20demo-coderag--ui.neverdecel.com-brightgreen)](https://coderag-ui.neverdecel.com/)
 
 CodeRAG indexes a whole codebase into a hybrid (vector + keyword) search index and answers
 questions like *"where is retry/backoff handled?"* with the exact functions, classes, and
@@ -27,6 +28,10 @@ so it searches a warm index instead of grepping.
 > Built for the cases off-the-shelf IDE assistants don't cover well: a codebase that's too
 > big, too private, or too custom — or a search/RAG capability you want to own and embed in
 > your own tools.
+
+> **🔎 Try the live demo:** **<https://coderag-ui.neverdecel.com/>** — a read-only CodeRAG
+> web UI indexing this repo, so you can run real hybrid searches in the browser before
+> installing anything.
 
 ## ⚡ Find the right code in one call — not a grep loop
 
@@ -161,6 +166,8 @@ browser**, index status, a one-click **Reindex**, and an optional streamed LLM a
 (when an OpenAI/Anthropic key or a self-hosted endpoint is configured). It is progressively
 enhanced — every page works with JavaScript disabled, and there's no CDN/runtime network
 dependency, so it stays local-first.
+
+See it live (read-only, indexing this repo): **<https://coderag-ui.neverdecel.com/>**.
 
 ### MCP — let an AI coding agent search instead of grepping  (`coderag mcp`)
 

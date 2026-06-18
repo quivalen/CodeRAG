@@ -6,6 +6,39 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0c1426">
   <title>{% block title %}CodeRAG{% endblock %}</title>
+  {% set meta_title = self.title() | trim %}
+  {% set meta_description %}{% block description %}Local-first semantic code search for large and custom codebases — hybrid vector + keyword retrieval with symbol-aware chunking and path:line citations. Runs on your machine with no API key.{% endblock %}{% endset %}
+  {% set meta_description = meta_description | trim %}
+  <meta name="description" content="{{ meta_description }}">
+  <meta name="robots" content="index,follow">
+  {% if public_url %}
+  <link rel="canonical" href="{{ public_url }}/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CodeRAG">
+  <meta property="og:title" content="{{ meta_title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:url" content="{{ public_url }}/">
+  <meta property="og:image" content="{{ public_url }}/static/coderag-logo.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ meta_title }}">
+  <meta name="twitter:description" content="{{ meta_description }}">
+  <meta name="twitter:image" content="{{ public_url }}/static/coderag-logo.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "CodeRAG",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, macOS, Windows",
+    "url": "{{ public_url }}/",
+    "description": "{{ meta_description }}",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "softwareHelp": "https://github.com/Neverdecel/CodeRAG#readme",
+    "codeRepository": "https://github.com/Neverdecel/CodeRAG",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+  {% endif %}
   <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
   <link rel="icon" type="image/png" sizes="256x256" href="/static/favicon-256.png">

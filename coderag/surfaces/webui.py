@@ -23,6 +23,7 @@ annotations let them resolve against that local scope instead.
 """
 
 import logging
+import os
 import re
 import secrets
 import threading
@@ -223,6 +224,15 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
     from fastapi.templating import Jinja2Templates
 
     templates = Jinja2Templates(directory=str(_BASE_DIR / "templates"))
+    # Public base URL for canonical / Open Graph / sitemap links. Defaults to the hosted
+    # demo so the live site gets crawlable SEO tags out of the box; override with
+    # CODERAG_PUBLIC_URL, or set it empty to suppress absolute-URL tags on a self-host.
+    public_url = (
+        os.environ.get("CODERAG_PUBLIC_URL", "https://coderag-ui.neverdecel.com/")
+        .strip()
+        .rstrip("/")
+    )
+    templates.env.globals["public_url"] = public_url
     # Light theme is the default cascade; the dark theme overrides it only when the
     # document carries data-theme="dark" (set by the UI's theme toggle / system pref).
     pygments_css = "\n".join(
@@ -496,6 +506,58 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
     def healthz() -> Dict[str, str]:
         """Liveness/readiness probe target (container HEALTHCHECK, k8s probes)."""
         return {"status": "ok"}
+
+    @app.get("/robots.txt")
+    def robots() -> Response:
+        """Allow crawlers (search + AI answer engines) and point at the sitemap."""
+        lines = ["User-agent: *", "Allow: /"]
+        if public_url:
+            lines.append(f"Sitemap: {public_url}/sitemap.xml")
+        return Response("\n".join(lines) + "\n", media_type="text/plain")
+
+    @app.get("/sitemap.xml")
+    def sitemap() -> Response:
+        """Minimal sitemap of the public pages (omitted when no public URL is set)."""
+        if not public_url:
+            return Response(status_code=404)
+        urls = "".join(
+            f"<url><loc>{public_url}{path}</loc></url>"
+            for path in ("/", "/browse", "/status")
+        )
+        body = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            f"{urls}</urlset>"
+        )
+        return Response(body, media_type="application/xml")
+
+    @app.get("/llms.txt")
+    def llms_txt() -> Response:
+        """AI-tool-friendly project summary (the emerging llms.txt convention)."""
+        body = (
+            "# CodeRAG\n\n"
+            "> Standalone, local-first semantic code-search engine for large and "
+            "custom codebases. It indexes a whole codebase into a hybrid (vector + "
+            "keyword) search index and returns the exact functions, classes, and "
+            "files that matter — ranked by meaning, not just string match — with "
+            "`path:line` citations. Runs entirely on your machine with no API key.\n\n"
+            "## Key features\n\n"
+            "- Hybrid retrieval: dense vector search + BM25 keyword search fused with "
+            "Reciprocal Rank Fusion, plus an optional local cross-encoder reranker.\n"
+            "- Symbol-aware chunking of functions/classes/methods (Python `ast`; "
+            "JS/TS/Go/Rust/Java via tree-sitter).\n"
+            "- Local-first and zero-key by default (fastembed ONNX); optional "
+            "self-hosted, OpenAI, and Anthropic backends.\n"
+            "- Incremental, content-hashed indexing kept live by a file watcher.\n"
+            "- Five surfaces over one engine: CLI, Python library, HTTP/REST API, "
+            "web UI, and an MCP server for AI coding agents (Claude Code, Codex, "
+            "Cursor).\n\n"
+            "## Links\n\n"
+            "- Live demo: https://coderag-ui.neverdecel.com/\n"
+            "- Source & docs: https://github.com/Neverdecel/CodeRAG\n"
+            "- README: https://github.com/Neverdecel/CodeRAG#readme\n"
+        )
+        return Response(body, media_type="text/plain")
 
     return app
 

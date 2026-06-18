@@ -10,7 +10,22 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "Neverdecel" }]
-keywords = ["code-search", "rag", "embeddings", "faiss", "semantic-search", "retrieval"]
+keywords = [
+    "code-search",
+    "semantic-code-search",
+    "rag",
+    "retrieval-augmented-generation",
+    "embeddings",
+    "faiss",
+    "semantic-search",
+    "hybrid-search",
+    "vector-search",
+    "retrieval",
+    "tree-sitter",
+    "local-first",
+    "mcp",
+    "llm",
+]
 dependencies = [
     "faiss-cpu>=1.14.3,<1.15",
     "numpy>=2.4.6,<3",
@@ -27,6 +42,13 @@ dependencies = [
     "tree-sitter-java>=0.23.5,<0.26",
     "tqdm>=4.68.2,<5",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Neverdecel/CodeRAG"
+Documentation = "https://github.com/Neverdecel/CodeRAG#readme"
+Repository = "https://github.com/Neverdecel/CodeRAG"
+Demo = "https://coderag-ui.neverdecel.com/"
+Issues = "https://github.com/Neverdecel/CodeRAG/issues"
 
 [project.optional-dependencies]
 server = [
