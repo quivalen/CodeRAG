@@ -76,9 +76,11 @@ def _stream_openai(config: Config, user: str) -> Iterator[str]:
     """Stream an answer from OpenAI, or any OpenAI-compatible (self-hosted) server."""
     if not config.openai_api_key and not config.openai_base_url:
         raise RuntimeError(
-            "LLM answers via OpenAI require an API key (set OPENAI_API_KEY) or a "
-            "self-hosted endpoint (set OPENAI_BASE_URL). Retrieved chunks are still "
-            "available without it."
+            "No answer LLM is configured. Use a local model by pointing OPENAI_BASE_URL "
+            "at an Ollama/LM Studio/vLLM server (e.g. http://localhost:11434/v1) and "
+            "setting CODERAG_CHAT_MODEL — no API key needed — or set OPENAI_API_KEY for "
+            "OpenAI. Retrieved chunks are still available without it; see "
+            "docs/configuration.md."
         )
 
     from openai import OpenAI

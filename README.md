@@ -290,22 +290,54 @@ graph LR
 
 ## ⚙️ Configuration
 
-Everything is configurable via `CODERAG_*` environment variables or a `.env` file (see
-[`example.env`](example.env)). Common ones:
+CodeRAG runs **fully locally with no API key** out of the box — everything below is
+optional. The full, grouped reference (every `CODERAG_*` setting, its default, and
+copy-paste recipes for each setup) lives in **[`docs/configuration.md`](docs/configuration.md)**.
+
+### Models: two roles, both can be local
+
+CodeRAG uses models in two independent places — keeping them straight clears up most "do I
+need OpenAI or Anthropic?" confusion:
+
+- **Embedding model** — turns code + your query into vectors; this *is* the search. **Local
+  by default** (ONNX `bge-small` via fastembed), no key. Always used.
+- **Answer LLM** — *optional.* Writes a grounded, cited answer from the retrieved chunks
+  (`coderag search --answer`, the UI). Off unless you configure it — and it can be **local
+  too.**
+
+You never need a cloud account. Search is local-only; the optional answer can be a local
+model, OpenAI, or Anthropic.
+
+**Local answers (Ollama / LM Studio / vLLM / LocalAI).** Point CodeRAG at any
+OpenAI-compatible server with `OPENAI_BASE_URL` and name the model with
+`CODERAG_CHAT_MODEL`. The `openai` backend means the OpenAI *protocol*, not the company —
+no API key needed for a local server:
+
+```bash
+ollama serve && ollama pull llama3.1
+export OPENAI_BASE_URL=http://localhost:11434/v1   # Ollama's OpenAI-compatible endpoint
+export CODERAG_CHAT_MODEL=llama3.1
+coderag search "how is the FAISS index persisted" --answer   # answer written locally
+```
+
+### Common settings
+
+Set via environment variables or a `.env` file (see [`example.env`](example.env)). The full
+table is in [`docs/configuration.md`](docs/configuration.md).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CODERAG_PROVIDER` | `fastembed` | `fastembed` (local) · `openai` · `fake` |
-| `CODERAG_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model |
+| `CODERAG_PROVIDER` | `fastembed` | Embedding backend: `fastembed` (local) · `openai` (OpenAI API **or** any OpenAI-compatible/local server) · `fake` |
+| `CODERAG_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model (`coderag eval --list-models`) |
 | `CODERAG_WATCHED_DIR` | cwd | Codebase to index |
 | `CODERAG_STORE_DIR` | `./.coderag` | Where the DB + index live |
 | `CODERAG_INDEX_TYPE` | `auto` | `auto` · `flat` · `ivf` |
 | `CODERAG_IVF_THRESHOLD` | `50000` | Vectors before switching Flat → IVF |
 | `CODERAG_TOP_K` | `8` | Results returned |
-| `OPENAI_API_KEY` | – | OpenAI embeddings / answers |
-| `OPENAI_BASE_URL` | – | Point at a self-hosted / local OpenAI-compatible server (Ollama, vLLM, …) |
-| `CODERAG_LLM_PROVIDER` | `openai` | Answer backend: `openai` · `anthropic` |
-| `CODERAG_CHAT_MODEL` | `gpt-4o-mini` | OpenAI (or self-hosted) chat model for answers |
+| `OPENAI_BASE_URL` | – | Point at a self-hosted / local OpenAI-compatible server (Ollama, vLLM, LM Studio, LocalAI) — enables local embeddings **and** local answers |
+| `OPENAI_API_KEY` | – | OpenAI **cloud** embeddings / answers (optional for a local server) |
+| `CODERAG_LLM_PROVIDER` | `openai` | Answer backend: `openai` (OpenAI API **or** local server) · `anthropic` |
+| `CODERAG_CHAT_MODEL` | `gpt-4o-mini` | Chat model for the `openai` backend — set to your **local** model name when using `OPENAI_BASE_URL` |
 | `ANTHROPIC_API_KEY` | – | Anthropic (Claude) answers |
 | `CODERAG_ANTHROPIC_MODEL` | `claude-opus-4-8` | Anthropic chat model for answers |
 | `CODERAG_API_KEY` | – | If set, the HTTP API **requires** it (`Authorization: Bearer <key>` or `X-API-Key`). Set whenever the server is reachable beyond localhost. |

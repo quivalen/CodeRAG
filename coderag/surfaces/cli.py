@@ -240,7 +240,11 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--store-dir", help="Where the index/database live (default ./.coderag)."
     )
-    p.add_argument("--provider", help="Embedding provider: fastembed | openai | fake.")
+    p.add_argument(
+        "--provider",
+        help="Embedding provider: fastembed (local, default) | openai (OpenAI API or "
+        "any OpenAI-compatible/local server via OPENAI_BASE_URL) | fake.",
+    )
     p.add_argument("--model", help="Embedding model name.")
 
 
@@ -272,8 +276,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument(
         "--answer",
         action="store_true",
-        help="Also stream an LLM answer (needs an OpenAI or Anthropic key, "
-        "or a self-hosted endpoint).",
+        help="Also stream a grounded LLM answer. Works with a local model (set "
+        "OPENAI_BASE_URL to an Ollama/LM Studio/vLLM server), OpenAI, or Anthropic. "
+        "See docs/configuration.md.",
     )
     _add_common(p_search)
     p_search.set_defaults(func=cmd_search)
