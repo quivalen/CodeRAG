@@ -10,12 +10,13 @@ multi-round shell search — the whole point of this surface.
 Design: like the other surfaces (``cli``/``http_api``/``webui``), this is a thin adapter
 over the :class:`coderag.api.CodeRAG` facade. Heavy imports (the ``mcp`` SDK) live inside
 the functions so importing this module stays cheap and the ``[mcp]`` extra is only needed
-to actually run it. The four tools route entirely through existing facade methods.
+to actually run it. The five tools route entirely through existing facade methods.
 
 Note: this module intentionally does NOT use ``from __future__ import annotations`` — the
 MCP SDK introspects the tools' real type hints to generate their input/output schemas.
 """
 
+import json
 import logging
 import threading
 from typing import TYPE_CHECKING, List, Literal, Optional
@@ -29,11 +30,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _INSTRUCTIONS = (
-    "CodeRAG indexes this workspace for fast semantic + keyword search. Prefer the "
-    "search_code tool over grep/glob/read loops to find code or text by meaning or by "
-    "identifier — it returns ranked results with exact path:line locations in one call. "
+    "CodeRAG indexes this workspace for fast search. Two complementary search tools, both "
+    "preferable to grep/glob/find/read loops:\n"
+    "- search_code: semantic + keyword (hybrid) search. Use it to find code by MEANING or "
+    "by identifier ('where is retry/backoff handled?'). Returns ranked path:line results.\n"
+    "- search_files: exact regex/glob search (ripgrep-backed). Use it to find a LITERAL "
+    "string or pattern, or to locate files by name (target='files', e.g. '*_test.py').\n"
     "Then use get_file to read a precise range. Call index_status to check freshness."
 )
+
+# After this many identical consecutive search calls, the next one is blocked — a guard
+# against an agent looping on the same fruitless query (mirrors Hermes' search_files).
+_LOOP_LIMIT = 4
 
 
 class _State:
@@ -42,6 +50,17 @@ class _State:
     def __init__(self) -> None:
         self.indexing = False  # True while the initial/manual index runs
         self.stop = threading.Event()  # set on shutdown to stop the watcher thread
+        self._last_key: Optional[str] = None  # last search (tool, args) signature
+        self._repeat = 0  # how many times in a row it has been issued
+
+    def loop_block(self, key: str) -> bool:
+        """Record a search call and report whether it should be blocked as a loop."""
+        if key == self._last_key:
+            self._repeat += 1
+        else:
+            self._last_key = key
+            self._repeat = 1
+        return self._repeat > _LOOP_LIMIT
 
 
 def _truncate(text: str, max_lines: int) -> "tuple[str, bool]":
@@ -98,6 +117,15 @@ def _status_word(state: _State) -> str:
     return "in_progress" if state.indexing else "ready"
 
 
+def _loop_error() -> dict:
+    return {
+        "error": (
+            "Repeated identical search blocked (possible loop). Change the query/pattern, "
+            "adjust filters, or switch between search_code and search_files."
+        )
+    }
+
+
 def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
     """Build the FastMCP server with CodeRAG's tools wired to the facade.
 
@@ -117,14 +145,16 @@ def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
         path_prefix: Optional[str] = None,
         kind: Optional[str] = None,
         full_text: bool = False,
+        offset: int = 0,
     ) -> dict:
         """Search the indexed workspace by meaning AND keyword (hybrid retrieval).
 
-        Use this INSTEAD of grep/glob/read loops to locate code or text: one fast call
-        returns the most relevant chunks with exact ``path:start-end`` locations. Works for
-        conceptual questions ("where is retry/backoff handled?") and exact identifiers
-        alike. Snippets are truncated by default to stay token-cheap — pass
-        ``full_text=true`` for the whole chunk, or call ``get_file`` for a precise range.
+        Use this INSTEAD of grep/glob/read loops to locate code or text by MEANING: one
+        fast call returns the most relevant chunks with exact ``path:start-end`` locations.
+        Great for conceptual questions ("where is retry/backoff handled?") and identifiers.
+        For an exact LITERAL string/regex or to find files by name, use ``search_files``.
+        Snippets are truncated by default to stay token-cheap — pass ``full_text=true`` for
+        the whole chunk, or call ``get_file`` for a precise range.
 
         Args:
             query: Natural-language question, or a code snippet/identifier to find.
@@ -133,42 +163,131 @@ def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
             path_prefix: Restrict to paths starting with this prefix (e.g. "src/").
             kind: Restrict to a chunk kind ("function", "class", "method", "window").
             full_text: Return each chunk's full text instead of a truncated snippet.
+            offset: Skip this many top results — for paging past an earlier call.
         """
+        key = "search_code:" + json.dumps(
+            [query, top_k, language, path_prefix, kind, full_text, offset],
+            sort_keys=True,
+        )
+        if state.loop_block(key):
+            return _loop_error()
+        offset = max(0, offset)
+        want = offset + top_k
         if language or path_prefix or kind:
             # The searcher can't filter, so pull a deeper pool and filter post-hoc.
-            pool = max(top_k * 5, cr.config.fetch_k)
-            hits = _filter_hits(
+            pool = max(want * 5, cr.config.fetch_k)
+            filtered = _filter_hits(
                 cr.search(query, top_k=pool),
                 language=language,
                 path_prefix=path_prefix,
                 kind=kind,
-            )[:top_k]
+            )
+            window, more = filtered[offset:want], len(filtered) > want
         else:
-            hits = cr.search(query, top_k=top_k)
-        return {
+            fetched = cr.search(query, top_k=want + 1)
+            window, more = fetched[offset:want], len(fetched) > want
+        out = {
             "query": query,
-            "count": len(hits),
+            "count": len(window),
+            "offset": offset,
             "indexing": _status_word(state),
-            "results": [_format_hit(h, snippet_lines, full_text) for h in hits],
+            "results": [_format_hit(h, snippet_lines, full_text) for h in window],
         }
+        if more:
+            out["next_offset"] = want
+            out["hint"] = f"More results available. Use offset={want} to see more."
+        return out
+
+    @mcp.tool()
+    def search_files(
+        pattern: str,
+        target: str = "content",
+        file_glob: Optional[str] = None,
+        output_mode: str = "content",
+        context: int = 0,
+        limit: int = 50,
+        offset: int = 0,
+        ignore_case: bool = False,
+    ) -> dict:
+        """Exact regex/glob search over the workspace (ripgrep-backed).
+
+        The literal-match complement to ``search_code``. Use this INSTEAD of
+        grep/rg/find/ls to find an exact string or pattern, or to locate files by name.
+        Honours the same ignore rules as the index (skips .git, node_modules, build, …).
+
+        Args:
+            pattern: A regex (``target="content"``) or a filename glob (``target="files"``).
+            target: ``"content"`` (regex inside files) or ``"files"`` (find files by name).
+            file_glob: For content search, restrict to files matching this glob (e.g. "*.py").
+            output_mode: ``"content"`` (matching lines) | ``"files_only"`` | ``"count"``.
+            context: Lines of context to include around each content match.
+            limit: Page size (default 50).
+            offset: Skip this many results — for paging past an earlier call.
+            ignore_case: Case-insensitive matching.
+        """
+        key = "search_files:" + json.dumps(
+            [
+                pattern,
+                target,
+                file_glob,
+                output_mode,
+                context,
+                limit,
+                offset,
+                ignore_case,
+            ],
+            sort_keys=True,
+        )
+        if state.loop_block(key):
+            return _loop_error()
+        result = cr.search_files(
+            pattern,
+            target=target,
+            file_glob=file_glob,
+            output_mode=output_mode,
+            context=context,
+            limit=limit,
+            offset=offset,
+            ignore_case=ignore_case,
+        )
+        result["indexing"] = _status_word(state)
+        return result
 
     @mcp.tool()
     def get_file(
         path: str,
         start_line: Optional[int] = None,
         end_line: Optional[int] = None,
+        with_line_numbers: bool = False,
     ) -> dict:
         """Return the exact contents of an INDEXED file, optionally a 1-based line range.
 
-        Pair with search_code: take a result's path and line range to read precise context.
-        Only files that are in the index can be read (so this can't fetch arbitrary files
-        like .env). Returns ``{"error": ...}`` if the path isn't indexed or escapes the
-        workspace root, rather than failing the call.
+        Pair with search_code/search_files: take a result's path and line range to read
+        precise context. Only files that are in the index can be read (so this can't fetch
+        arbitrary files like .env). On a miss returns ``{"error": ..., "did_you_mean": [...]}``
+        with the closest indexed filenames, rather than failing the call.
+
+        Args:
+            path: Path of an indexed file, relative to the workspace root.
+            start_line: 1-based first line to return (inclusive).
+            end_line: 1-based last line to return (inclusive).
+            with_line_numbers: Prefix each line with ``"LINE|"`` for easy referencing.
         """
         try:
             content = cr.get_file(path, start_line, end_line)
-        except (ValueError, FileNotFoundError) as exc:
+        except FileNotFoundError as exc:
+            err: dict = {"error": str(exc), "path": path}
+            suggestions = cr.suggest_paths(path)
+            if suggestions:
+                err["did_you_mean"] = suggestions
+            return err
+        except ValueError as exc:
             return {"error": str(exc), "path": path}
+        if with_line_numbers:
+            base = start_line or 1
+            content = "\n".join(
+                f"{base + i}|{line}" for i, line in enumerate(content.split("\n"))
+            )
         return {
             "path": path,
             "start_line": start_line,

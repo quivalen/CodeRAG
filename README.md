@@ -115,6 +115,7 @@ coderag watch                     # index, then keep it live as files change
 coderag serve --port 8000         # run the HTTP API  (needs [server])
 coderag ui                        # launch the web UI (needs [ui])
 coderag mcp                       # MCP server for AI agents (needs [mcp]); --all-text for any dir
+coderag install [TARGET]          # wire the MCP server into Claude Code / Hermes / Codex
 coderag status                    # index stats (files, chunks, model, index type)
 coderag eval --dataset d.jsonl --compare  # retrieval quality: dense vs BM25 vs hybrid
 ```
@@ -185,10 +186,25 @@ coderag mcp --all-text      # index ALL text files (docs/notes/config), not just
 
 It auto-indexes the working directory on startup (in the **background**, so it's responsive
 immediately) and keeps the index live with the watcher — zero manual steps. Tools exposed:
-**`search_code`** (hybrid search, compact snippets + `path:line`), **`get_file`** (read a
-precise range of an indexed file), **`index_status`** (coverage/freshness), and **`reindex`**.
+**`search_code`** (hybrid semantic search, compact snippets + `path:line`), **`search_files`**
+(exact regex/glob search, ripgrep-backed — the literal-match complement to `search_code`),
+**`get_file`** (read a precise range of an indexed file, optional line numbers + "did you
+mean?" hints), **`index_status`** (coverage/freshness), and **`reindex`**.
 
-Wire it into an agent (the server defaults to the directory it's launched in):
+#### One-command install (`coderag install`)
+
+Register the server into an agent without hand-editing any config:
+
+```bash
+coderag install                 # auto-detect installed agents and wire them up
+coderag install --wizard        # interactive: pick agents, workspace, exposed tools
+coderag install hermes --print  # preview the exact config change without writing
+```
+
+Supported targets: **Claude Code** (`.mcp.json`), **Hermes** (`~/.hermes/config.yaml`, with
+`tools.include`), and **Codex** (`~/.codex/config.toml`). It is idempotent and backs up any
+file it changes to `*.bak`. The equivalent manual config (the server defaults to the
+directory it's launched in):
 
 ```bash
 # Claude Code
@@ -205,6 +221,16 @@ claude mcp add coderag -- coderag mcp
 [mcp_servers.coderag]
 command = "coderag"
 args = ["mcp"]
+```
+
+```yaml
+# Hermes: ~/.hermes/config.yaml
+mcp_servers:
+  coderag:
+    command: coderag
+    args: [mcp]
+    tools:
+      include: [search_code, search_files, get_file, index_status, reindex]
 ```
 
 > If `coderag` isn't on the launcher's PATH, use an absolute path (or `python -m coderag.surfaces.cli mcp`).

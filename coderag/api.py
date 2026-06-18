@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional, Union
+from typing import TYPE_CHECKING, Any, List, Optional, Union
 
 from coderag._lines import split_lines
 from coderag.config import Config
@@ -127,6 +127,36 @@ class CodeRAG:
     def search(self, query: str, top_k: Optional[int] = None) -> List[SearchHit]:
         """Hybrid (dense + lexical) search over the indexed codebase."""
         return self.searcher.search(query, top_k or self.config.top_k)
+
+    def search_files(self, pattern: str, **kwargs: Any) -> dict:
+        """Exact regex/glob search over the workspace (the complement to ``search``).
+
+        Thin pass-through to :func:`coderag.fs_search.search_files`, wired to the
+        configured ``watched_dir`` and ``ignore_globs`` so it sees exactly the same
+        files the indexer does. See that function for the keyword arguments.
+        """
+        from coderag.fs_search import search_files
+
+        return search_files(
+            self.config.watched_dir,
+            pattern,
+            ignore_globs=self.config.ignore_globs,
+            **kwargs,
+        )
+
+    def suggest_paths(self, path: Union[str, Path], n: int = 3) -> List[str]:
+        """Indexed paths whose name is closest to ``path`` — for "did you mean?" hints."""
+        import difflib
+
+        name = Path(str(path)).name
+        candidates = self.store.all_file_paths()
+        # Match on basename first (agents often pass a bare filename), then full path.
+        by_name = {c: Path(c).name for c in candidates}
+        close = difflib.get_close_matches(name, list(by_name.values()), n=n, cutoff=0.5)
+        hits = [c for c, base in by_name.items() if base in close]
+        if not hits:
+            hits = difflib.get_close_matches(str(path), candidates, n=n, cutoff=0.4)
+        return hits[:n]
 
     def get_file(
         self,

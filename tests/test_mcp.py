@@ -56,7 +56,13 @@ def _call(mcp, name, args):
 def test_tools_are_registered(tmp_path):
     cr, mcp, _, _ = _make(tmp_path, DEMO)
     names = {t.name for t in asyncio.run(mcp.list_tools())}
-    assert names == {"search_code", "get_file", "index_status", "reindex"}
+    assert names == {
+        "search_code",
+        "search_files",
+        "get_file",
+        "index_status",
+        "reindex",
+    }
     cr.close()
 
 
@@ -115,6 +121,47 @@ def test_search_code_filters(tmp_path):
     cr.close()
 
 
+def test_search_files_content_and_files(tmp_path):
+    cr, mcp, _, _ = _make(tmp_path, DEMO)
+
+    content = _call(mcp, "search_files", {"pattern": "authenticate"})
+    assert content["count"] >= 1
+    assert any(row["path"] == "auth.py" for row in content["results"])
+    assert content["indexing"] == "ready"
+
+    files = _call(mcp, "search_files", {"pattern": "*.ts", "target": "files"})
+    assert any(row["path"] == "math.ts" for row in files["results"])
+    cr.close()
+
+
+def test_search_code_pagination(tmp_path):
+    files = {
+        f"f{i}.py": "def token_retry():\n    return 'token retry backoff'\n"
+        for i in range(6)
+    }
+    cr, mcp, _, _ = _make(tmp_path, files)
+    q = "token retry backoff"
+    page1 = _call(mcp, "search_code", {"query": q, "top_k": 2, "offset": 0})
+    assert page1["count"] == 2 and page1["offset"] == 0 and "next_offset" in page1
+
+    page2 = _call(
+        mcp, "search_code", {"query": q, "top_k": 2, "offset": page1["next_offset"]}
+    )
+    assert page2["offset"] == page1["next_offset"]
+    cr.close()
+
+
+def test_loop_detection_blocks_repeated_search(tmp_path):
+    cr, mcp, _, _ = _make(tmp_path, DEMO)
+    args = {"query": "authenticate", "top_k": 3}
+    for _ in range(4):
+        assert "error" not in _call(mcp, "search_code", args)
+    assert "error" in _call(mcp, "search_code", args)  # 5th identical call blocked
+    # a different query resets the guard
+    assert "error" not in _call(mcp, "search_code", {"query": "add", "top_k": 3})
+    cr.close()
+
+
 def test_get_file_range_and_structured_errors(tmp_path):
     cr, mcp, _, _ = _make(tmp_path, DEMO)
 
@@ -124,6 +171,22 @@ def test_get_file_range_and_structured_errors(tmp_path):
     # Errors are returned as content, not raised — so the agent gets a usable message.
     assert "error" in _call(mcp, "get_file", {"path": "../../etc/passwd"})
     assert "error" in _call(mcp, "get_file", {"path": "not_indexed.py"})
+    cr.close()
+
+
+def test_get_file_line_numbers_and_suggestions(tmp_path):
+    cr, mcp, _, _ = _make(tmp_path, DEMO)
+
+    numbered = _call(
+        mcp,
+        "get_file",
+        {"path": "auth.py", "start_line": 1, "end_line": 1, "with_line_numbers": True},
+    )
+    assert numbered["content"] == "1|def authenticate(token):"
+
+    # A near-miss filename returns a "did you mean?" hint instead of a bare error.
+    miss = _call(mcp, "get_file", {"path": "ath.py"})
+    assert "error" in miss and "auth.py" in miss.get("did_you_mean", [])
     cr.close()
 
 

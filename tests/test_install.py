@@ -1,0 +1,123 @@
+"""Tests for ``coderag install`` (:mod:`coderag.install`).
+
+Everything runs against an isolated tmp ``$HOME`` and cwd so no real agent config is
+touched. The wizard is driven by feeding scripted answers to ``input``.
+"""
+
+from __future__ import annotations
+
+import json
+import tomllib
+from pathlib import Path
+
+import pytest
+import yaml
+
+from coderag import install as inst
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    return tmp_path
+
+
+# --- claude (.mcp.json) ---------------------------------------------------------------
+
+
+def test_claude_creates_and_is_idempotent(home):
+    r = inst.install("claude")
+    assert r.action == "created"
+    data = json.loads(Path(r.path).read_text())
+    assert "mcp" in data["mcpServers"]["coderag"]["args"]
+    assert inst.install("claude").action == "unchanged"
+
+
+def test_claude_merges_existing_and_backs_up(home):
+    p = Path.cwd() / ".mcp.json"
+    p.write_text(json.dumps({"mcpServers": {"other": {"command": "x", "args": []}}}))
+    r = inst.install("claude")
+    assert r.action == "updated"
+    data = json.loads(p.read_text())
+    assert {"other", "coderag"} <= set(data["mcpServers"])
+    assert p.with_suffix(".json.bak").exists()
+
+
+# --- hermes (~/.hermes/config.yaml) ---------------------------------------------------
+
+
+def test_hermes_writes_yaml_with_tools(home):
+    tools = ["search_code", "search_files"]
+    r = inst.install("hermes", watched_dir=Path.cwd(), tools=tools)
+    assert r.action == "created"
+    data = yaml.safe_load(Path(r.path).read_text())
+    entry = data["mcp_servers"]["coderag"]
+    assert entry["tools"]["include"] == tools
+    assert "--watched-dir" in entry["args"]
+    assert (
+        inst.install("hermes", watched_dir=Path.cwd(), tools=tools).action
+        == "unchanged"
+    )
+
+
+def test_hermes_manual_without_pyyaml(home, monkeypatch):
+    monkeypatch.setattr(inst, "yaml", None)
+    r = inst.install("hermes")
+    assert r.action == "manual" and "coderag" in r.detail
+
+
+# --- codex (~/.codex/config.toml) -----------------------------------------------------
+
+
+def test_codex_appends_and_is_idempotent(home):
+    p = Path.home() / ".codex" / "config.toml"
+    p.parent.mkdir()
+    p.write_text("[other]\nx = 1\n")
+    r = inst.install("codex")
+    assert r.action == "appended"
+    data = tomllib.loads(p.read_text())
+    assert "other" in data
+    assert data["mcp_servers"]["coderag"]["args"][0] == "mcp"
+    assert p.with_suffix(".toml.bak").exists()
+    assert inst.install("codex").action == "unchanged"
+
+
+def test_codex_conflict_is_manual(home):
+    p = Path.home() / ".codex" / "config.toml"
+    p.parent.mkdir()
+    p.write_text('[mcp_servers.coderag]\ncommand = "old"\nargs = []\n')
+    assert inst.install("codex").action == "manual"
+
+
+# --- shared behaviour -----------------------------------------------------------------
+
+
+def test_dry_run_writes_nothing(home):
+    r = inst.install("claude", dry_run=True)
+    assert r.action == "would-write"
+    assert not (Path.cwd() / ".mcp.json").exists()
+
+
+def test_unknown_target_errors(home):
+    assert inst.install("emacs").action == "error"
+
+
+def test_detect_targets(home, monkeypatch):
+    monkeypatch.setattr(inst.shutil, "which", lambda *_: None)
+    assert inst.detect_targets() == []
+    (Path.home() / ".hermes").mkdir()
+    (Path.home() / ".codex").mkdir()
+    assert set(inst.detect_targets()) == {"hermes", "codex"}
+
+
+def test_wizard_collects_choices(home, monkeypatch):
+    # answers: target "2" (hermes), keep default workspace, expose all tools "y"
+    answers = iter(["2", "", "y"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
+    plans = inst.run_wizard([], Path.cwd())
+    assert len(plans) == 1
+    assert plans[0].target == "hermes"
+    assert plans[0].tools == inst.DEFAULT_TOOLS

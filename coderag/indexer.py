@@ -8,7 +8,6 @@ added, so re-saving a file never accumulates duplicate or stale vectors.
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import logging
 import os
@@ -18,6 +17,7 @@ from typing import Iterator, List, Optional, Tuple
 
 import numpy as np
 
+from coderag._ignore import ignore_dir_names, is_ignored
 from coderag.chunking import chunk_file
 from coderag.chunking.languages import detect_language
 from coderag.config import Config
@@ -50,11 +50,7 @@ class Indexer:
         self.provider = provider
         self.store = store
         self.vectors = vectors
-        self._ignore_dirs = {
-            g[:-2]
-            for g in config.ignore_globs
-            if g.endswith("/*") and "/" not in g[:-2]
-        }
+        self._ignore_dirs = ignore_dir_names(config.ignore_globs)
 
     # --- public ---
 
@@ -242,7 +238,4 @@ class Indexer:
             return None
 
     def _ignored(self, rel: str) -> bool:
-        parts = rel.split("/")
-        if self._ignore_dirs.intersection(parts):
-            return True
-        return any(fnmatch.fnmatch(rel, g) for g in self.config.ignore_globs)
+        return is_ignored(rel, self.config.ignore_globs, self._ignore_dirs)

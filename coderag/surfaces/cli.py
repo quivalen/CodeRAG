@@ -219,6 +219,101 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _confirm(prompt: str) -> bool:
+    return input(f"{prompt} [y/N]: ").strip().lower().startswith("y")
+
+
+_NEXT_STEPS = {
+    "claude": "Restart Claude Code (or run `claude mcp list`) to load coderag.",
+    "hermes": "Restart Hermes (or run `hermes mcp list`) to load coderag.",
+    "codex": "Restart Codex to load the coderag MCP server.",
+}
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    """Register CodeRAG's MCP server in an AI agent (Claude Code, Hermes, Codex)."""
+    from coderag import install as inst
+
+    default_watched = (
+        Path(args.watched_dir).expanduser() if args.watched_dir else Path.cwd()
+    )
+    explicit_watched = Path(args.watched_dir).expanduser() if args.watched_dir else None
+    interactive = sys.stdin.isatty()
+
+    # Bare `coderag install` on a terminal → the friendly wizard; otherwise the stable
+    # auto-detect default (and never prompt when there is no TTY, e.g. in CI).
+    use_wizard = args.wizard or (
+        args.target is None and not args.yes and not args.print and interactive
+    )
+    if use_wizard:
+        if not interactive:
+            print("The wizard needs an interactive terminal. Pass a target or --yes.")
+            return 1
+        plans = inst.run_wizard(inst.detect_targets(), default_watched)
+    else:
+        targets = [args.target] if args.target else inst.detect_targets()
+        if not targets:
+            print(
+                "No supported agents detected. Pass a target (claude|hermes|codex) "
+                "or run `coderag install --wizard`."
+            )
+            return 1
+        plans = [
+            inst.Plan(target=t, watched_dir=explicit_watched, scope=args.scope)
+            for t in targets
+        ]
+
+    # Always preview (dry-run) first.
+    previews = [
+        (
+            plan,
+            inst.install(
+                plan.target,
+                watched_dir=plan.watched_dir,
+                scope=plan.scope,
+                tools=plan.tools,
+                dry_run=True,
+            ),
+        )
+        for plan in plans
+    ]
+    print()
+    for _plan, r in previews:
+        print(f"== {r.target}  ({r.path})  [{r.action}]")
+        if r.detail:
+            print(textwrap.indent(r.detail.rstrip(), "   "))
+        print()
+
+    if args.print:
+        return 0
+    if not args.yes and interactive and not _confirm("Apply these changes?"):
+        print("Aborted.")
+        return 1
+
+    final = [
+        inst.install(
+            plan.target,
+            watched_dir=plan.watched_dir,
+            scope=plan.scope,
+            tools=plan.tools,
+            dry_run=False,
+        )
+        for plan, _ in previews
+    ]
+    print()
+    for r in final:
+        line = f"  [{r.action}] {r.target}: {r.path}"
+        if r.action in ("manual", "error") and r.detail:
+            line += f"\n      {r.detail.splitlines()[0]}"
+        print(line)
+    steps = {_NEXT_STEPS[r.target] for r in final if r.target in _NEXT_STEPS}
+    if steps:
+        print("\nNext steps:")
+        for s in sorted(steps):
+            print(f"  - {s}")
+    return 0 if all(r.action != "error" for r in final) else 1
+
+
 def cmd_ui(args: argparse.Namespace) -> int:
     try:
         from coderag.surfaces.webui import run_ui
@@ -391,6 +486,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common(p_mcp)
     p_mcp.set_defaults(func=cmd_mcp)
+
+    p_install = sub.add_parser(
+        "install",
+        help="Register CodeRAG's MCP server in an AI agent (Claude Code, Hermes, Codex) "
+        "— one command instead of hand-editing config.",
+    )
+    p_install.add_argument(
+        "target",
+        nargs="?",
+        choices=("claude", "hermes", "codex"),
+        help="Agent to install for. Omit to auto-detect (or launch the wizard on a TTY).",
+    )
+    p_install.add_argument(
+        "--wizard", action="store_true", help="Interactive guided install."
+    )
+    p_install.add_argument(
+        "--print",
+        dest="print",
+        action="store_true",
+        help="Preview the config changes without writing anything (dry-run).",
+    )
+    p_install.add_argument(
+        "--yes",
+        action="store_true",
+        help="Apply without the confirmation prompt (non-interactive).",
+    )
+    p_install.add_argument(
+        "--scope",
+        choices=("user", "project"),
+        default="project",
+        help="Config scope where applicable (default project).",
+    )
+    _add_common(p_install)
+    p_install.set_defaults(func=cmd_install)
 
     p_ui = sub.add_parser("ui", help="Launch the built-in web UI.")
     p_ui.add_argument(
