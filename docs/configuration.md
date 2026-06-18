@@ -176,6 +176,10 @@ optional.
 | `CODERAG_ADAPTIVE_FUSION` | `false` | Tilt fusion weights by query type (dense-up for NL, BM25-up for code). |
 | `CODERAG_NL_DENSE_WEIGHT` / `CODERAG_NL_LEXICAL_WEIGHT` | `1.0` / `0.4` | Adaptive weights for natural-language queries. |
 | `CODERAG_CODE_DENSE_WEIGHT` / `CODERAG_CODE_LEXICAL_WEIGHT` | `1.0` / `1.0` | Adaptive weights for identifier/code queries. |
+| `CODERAG_GRAPH_EXPANSION` | `false` | Enrich the pool with 1-hop call-graph neighbors of the top hits — the definitions of what each hit *calls* (its callees). No key, no schema change. Small, consistent symbol-level lift across flask/requests/click. |
+| `CODERAG_GRAPH_SEEDS` | `5` | Top fused hits to expand callees from. |
+| `CODERAG_GRAPH_NEIGHBORS` | `5` | Max new callee definitions pulled per seed. |
+| `CODERAG_GRAPH_WEIGHT` | `0.15` | Fusion weight of the neighbor list (down-weighted). `0.15` was a strict Pareto improvement across the eval repos; higher trades rank precision for marginal recall. |
 
 ### Scale & throughput
 

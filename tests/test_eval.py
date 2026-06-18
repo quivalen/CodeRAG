@@ -153,6 +153,14 @@ def test_compare_modes_returns_three_labels(config):
     assert all(r.n == 2 for r in results)
 
 
+def test_compare_modes_appends_adaptive_and_graph_rows(config):
+    cr = _indexed(config)
+    cases = [EvalCase("add_numbers", ["math_utils.py"])]
+    results = compare_modes(cr, cases, ks=(1, 3), adaptive=True, graph=True)
+    labels = [r.label for r in results]
+    assert labels == ["dense", "bm25", "hybrid", "adaptive", "hybrid+graph"]
+
+
 def test_bm25_recalls_exact_identifier(config):
     # Lexical retrieval should find an exact identifier even when dense recall is weak.
     cr = _indexed(config)

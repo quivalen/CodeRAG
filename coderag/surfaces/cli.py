@@ -126,11 +126,13 @@ def cmd_eval(args: argparse.Namespace) -> int:
         return 1
 
     ks = tuple(int(k) for k in args.ks.split(","))
-    # --rerank / --adaptive force the optional stages on for this run.
+    # --rerank / --adaptive / --graph force the optional stages on for this run.
     if args.rerank:
         cfg = cfg.with_overrides(rerank=True)
     if args.adaptive:
         cfg = cfg.with_overrides(adaptive_fusion=True)
+    if args.graph:
+        cfg = cfg.with_overrides(graph_expansion=True)
     cr = CodeRAG(cfg)
     cr.index()  # ensure the index is built / up to date before scoring
 
@@ -147,11 +149,14 @@ def cmd_eval(args: argparse.Namespace) -> int:
             level=args.level,
             reranker=reranker,
             adaptive=args.adaptive,
+            graph=args.graph,
         )
     else:
         parts = ["hybrid"]
         if args.adaptive:
             parts = ["adaptive"]
+        if args.graph:
+            parts.append("graph")
         if args.rerank:
             parts.append("rerank")
         results = [
@@ -330,6 +335,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--adaptive",
         action="store_true",
         help="Enable query-type-aware fusion weighting (dense-up for NL, BM25-up for code).",
+    )
+    p_eval.add_argument(
+        "--graph",
+        action="store_true",
+        help="Enable structure-aware 1-hop symbol-graph neighbor expansion.",
     )
     p_eval.add_argument(
         "--list-models",

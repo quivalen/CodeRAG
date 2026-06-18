@@ -61,6 +61,32 @@ def test_cli_search_without_index(repo_with_code, capsys):
     assert "No results" in capsys.readouterr().out
 
 
+def test_cli_eval_graph(repo_with_code, tmp_path, capsys):
+    repo, store, common = repo_with_code
+    ds = tmp_path / "ds.jsonl"
+    ds.write_text(
+        json.dumps(
+            {
+                "query": "authenticate",
+                "relevant_files": ["auth.py"],
+                "relevant_symbols": ["authenticate"],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    # --compare path: forces graph on and adds a hybrid+graph row.
+    rc = cli_main(
+        ["eval", "--dataset", str(ds), "--compare", "--graph", "--quiet", *common]
+    )
+    assert rc == 0
+    assert "hybrid+graph" in capsys.readouterr().out
+    # single-mode path: the label reflects the enabled stage.
+    rc = cli_main(["eval", "--dataset", str(ds), "--graph", "--quiet", *common])
+    assert rc == 0
+    assert "graph" in capsys.readouterr().out
+
+
 # --- HTTP API ---
 
 

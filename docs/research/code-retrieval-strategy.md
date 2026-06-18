@@ -164,6 +164,33 @@ are in **routing and tuning**:
 
 ---
 
+> **Update (built & VALIDATED; direction matters).** Structure-aware 1-hop expansion now
+> ships: `config.graph_expansion` (`coderag/retrieval/graph.py`, `coderag eval --graph`).
+> After hybrid fusion, the top seed hits are expanded with their **callees** — the
+> definitions of what each seed *calls*, parsed from the seed's text and resolved through
+> the store's symbol index (no schema change, no new dependency, no PageRank). Neighbors are
+> fused back in at a small `graph_weight` so they add recall without overpowering the direct
+> signal.
+>
+> **The edge direction was the whole game.** The first cut expanded the *opposite* edge — a
+> symbol's **callers** (chunks mentioning it, via FTS) — and it **measurably hurt**:
+> symbol-level MRR on flask 0.373 → 0.310 (−17%), 31 cases worse vs 6 better. Callers of a
+> relevant symbol are rarely relevant themselves, so they only inject noise. Flipping to
+> **callees** turned it into a small, **generalizing** win across three external repos
+> (200-case symbol-level sets mined from git history):
+>
+> | repo | hybrid MRR | +graph MRR | hybrid R@10 | +graph R@10 |
+> |------|-----------|-----------|-------------|-------------|
+> | flask    | 0.373 | **0.391** | 0.339 | **0.346** |
+> | requests | 0.379 | 0.384 | 0.394 | **0.406** |
+> | click    | 0.437 | **0.450** | 0.294 | **0.301** |
+>
+> At `graph_weight=0.15` it is a **strict Pareto improvement** (every metric up on every
+> repo); higher weights trade a little rank precision for marginal recall and eventually
+> regress. **Off by default** (the lift is real but small — the predicted ~2-pt range — and
+> opt-in keeps the zero-config engine minimal). Full PageRank / k-hop ego-graph expansion
+> remains future work.
+
 ## 4. Structure-aware retrieval (real but modest; phase 2)
 
 Graphs help decide *what* to retrieve, and all of these build **locally via tree-sitter**:

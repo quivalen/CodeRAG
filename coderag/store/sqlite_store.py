@@ -44,6 +44,11 @@ class SQLiteStore:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        # Bumped on every chunk write so caches derived from the chunk table (the symbol
+        # index used by callee expansion) can invalidate without a table scan per query.
+        self._gen = 0
+        self._symbol_index: Optional[Dict[str, List[int]]] = None
+        self._symbol_index_gen = -1
         self._conn = sqlite3.connect(
             str(self.db_path), check_same_thread=False, isolation_level=None
         )
@@ -80,6 +85,7 @@ class SQLiteStore:
                 )
                 self._conn.execute("DELETE FROM chunks")
                 self._conn.execute("DELETE FROM files")
+                self._gen += 1
                 rebuild = True
             self._set_meta("embed_dim", str(embed_dim))
             self._set_meta("embed_model", embed_model)
@@ -173,12 +179,16 @@ class SQLiteStore:
             ids = self.chunk_ids_for_file(file_id)
             self._conn.execute("DELETE FROM chunks WHERE file_id = ?", (file_id,))
             self._conn.execute("DELETE FROM files WHERE id = ?", (file_id,))
+            if ids:
+                self._gen += 1
             return ids
 
     def delete_chunks_for_file(self, file_id: int) -> List[int]:
         with self._lock:
             ids = self.chunk_ids_for_file(file_id)
             self._conn.execute("DELETE FROM chunks WHERE file_id = ?", (file_id,))
+            if ids:
+                self._gen += 1
             return ids
 
     def add_chunks(
@@ -214,6 +224,8 @@ class SQLiteStore:
                     ),
                 )
                 ids.append(int(cur.lastrowid or 0))
+            if ids:
+                self._gen += 1
         return ids
 
     # --- retrieval support ---
@@ -234,6 +246,31 @@ class SQLiteStore:
             logger.warning("FTS query failed (%s); degrading to dense-only.", exc)
             return []
         return [(int(r["rowid"]), float(r["score"])) for r in rows]
+
+    def symbol_index(self) -> Dict[str, List[int]]:
+        """Map each symbol's bare name (last dotted component) -> chunk ids defining it.
+
+        Used by callee expansion (``retrieval.graph``) to resolve a called identifier to
+        its definition. Cached and invalidated on any chunk write, so it costs one table
+        scan after a change and is O(1) per query otherwise. Names shorter than three
+        characters are dropped (too common/ambiguous to be useful graph edges).
+        """
+        with self._lock:
+            if self._symbol_index is not None and self._symbol_index_gen == self._gen:
+                return self._symbol_index
+            rows = self._conn.execute(
+                "SELECT id, symbol FROM chunks WHERE symbol IS NOT NULL"
+            ).fetchall()
+            gen = self._gen
+        index: Dict[str, List[int]] = {}
+        for r in rows:
+            bare = r["symbol"].rsplit(".", 1)[-1].strip()
+            if len(bare) >= 3:
+                index.setdefault(bare, []).append(int(r["id"]))
+        with self._lock:
+            self._symbol_index = index
+            self._symbol_index_gen = gen
+        return index
 
     def hydrate(self, chunk_ids: Sequence[int]) -> Dict[int, sqlite3.Row]:
         """Fetch chunk + file rows for the given ids in one query."""

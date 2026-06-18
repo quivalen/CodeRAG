@@ -37,11 +37,18 @@ coderag eval --dataset coderag-eval.jsonl --compare --rerank
 # 5. Harder, non-saturated: symbol-level (find the right function, not just file).
 coderag eval --build --level symbol --dataset sym.jsonl   # mines relevant_symbols too
 coderag eval --dataset sym.jsonl --level symbol --compare --rerank
+
+# 6. Structure-aware 1-hop call-graph (callee) expansion (adds a hybrid+graph row):
+coderag eval --dataset sym.jsonl --level symbol --compare --graph
 ```
 
 Reranking is opt-in at search time too: set `CODERAG_RERANK=1` (model via
 `CODERAG_RERANK_MODEL`, pool depth via `CODERAG_RERANK_CANDIDATES`) and every `coderag
-search` / API / UI query runs two-stage retrieve-then-rerank.
+search` / API / UI query runs two-stage retrieve-then-rerank. Likewise
+`CODERAG_GRAPH_EXPANSION=1` turns on 1-hop call-graph expansion — pulling in the
+definitions of what the top hits call (their callees) — for every query. See
+[configuration.md](configuration.md) and §4 of
+[research/code-retrieval-strategy.md](research/code-retrieval-strategy.md).
 
 ```
 mode    n   MRR    R@1    R@5    R@10   nDCG@1  nDCG@5  nDCG@10  Hit@1  Hit@5  Hit@10

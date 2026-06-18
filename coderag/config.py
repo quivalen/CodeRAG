@@ -157,6 +157,21 @@ class Config:
     code_dense_weight: float = 1.0
     code_lexical_weight: float = 1.0
 
+    # --- Structure-aware 1-hop neighbor expansion (optional, opt-in) ---
+    # Off by default. When on, the top ``graph_seeds`` fused hits are expanded with their
+    # 1-hop call-graph neighbors — the definitions of what each seed *calls* (its callees),
+    # resolved from the seed's text via the store's symbol index (no schema change). The
+    # neighbors are fused back in at ``graph_weight``, down-weighted so they add recall
+    # without overpowering the direct signal. A 3-repo symbol-level eval (flask/requests/
+    # click) showed a small, consistent lift at low weight; the opposite edge (a symbol's
+    # callers) *hurt*. See docs/eval.md and docs/research/code-retrieval-strategy.md (§4).
+    graph_expansion: bool = False
+    graph_seeds: int = 5  # how many top fused hits to expand from
+    graph_neighbors: int = 5  # max new callee definitions pulled per seed
+    # RRF weight of the neighbor list relative to dense/lexical. 0.15 was a strict Pareto
+    # improvement across the eval repos; higher trades rank precision for marginal recall.
+    graph_weight: float = 0.15
+
     # --- Reranking (optional two-stage retrieve-then-rerank) ---
     # Off by default so the zero-config engine stays tiny/fast. When on, the top
     # ``rerank_candidates`` fused hits are re-scored by a local cross-encoder and reordered.
@@ -254,6 +269,10 @@ class Config:
             code_lexical_weight=_env_float(
                 "CODERAG_CODE_LEXICAL_WEIGHT", cls.code_lexical_weight
             ),
+            graph_expansion=_env_bool("CODERAG_GRAPH_EXPANSION", cls.graph_expansion),
+            graph_seeds=_env_int("CODERAG_GRAPH_SEEDS", cls.graph_seeds),
+            graph_neighbors=_env_int("CODERAG_GRAPH_NEIGHBORS", cls.graph_neighbors),
+            graph_weight=_env_float("CODERAG_GRAPH_WEIGHT", cls.graph_weight),
             rerank=_env_bool("CODERAG_RERANK", cls.rerank),
             rerank_model=_env_str("CODERAG_RERANK_MODEL", cls.rerank_model),
             rerank_candidates=_env_int(

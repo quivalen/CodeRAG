@@ -201,6 +201,7 @@ class CodeRAG:
             "rerank": self.config.rerank,
             "rerank_model": self.config.rerank_model if self.config.rerank else "",
             "adaptive_fusion": self.config.adaptive_fusion,
+            "graph_expansion": self.config.graph_expansion,
             "store_dir": str(self.config.store_dir),
             "watched_dir": str(self.config.watched_dir),
             "total_files": stats.total_files,
