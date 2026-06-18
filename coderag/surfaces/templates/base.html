@@ -11,18 +11,29 @@
   {% set meta_description = meta_description | trim %}
   <meta name="description" content="{{ meta_description }}">
   <meta name="robots" content="index,follow">
+  {% set og_image = public_url + "/static/og-image.png" if public_url else "" %}
+  {% set og_image_alt = "CodeRAG — local-first semantic code search" %}
   {% if public_url %}
   <link rel="canonical" href="{{ public_url }}/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="CodeRAG">
+  <meta property="og:locale" content="en_US">
   <meta property="og:title" content="{{ meta_title }}">
   <meta property="og:description" content="{{ meta_description }}">
   <meta property="og:url" content="{{ public_url }}/">
-  <meta property="og:image" content="{{ public_url }}/static/coderag-logo.png">
+  {# Dedicated 1200x630 (1.91:1) opaque card — see scripts/generate_og_image.py.
+     Width/height/type let scrapers render the preview without re-fetching the image. #}
+  <meta property="og:image" content="{{ og_image }}">
+  <meta property="og:image:secure_url" content="{{ og_image }}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{ og_image_alt }}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ meta_title }}">
   <meta name="twitter:description" content="{{ meta_description }}">
-  <meta name="twitter:image" content="{{ public_url }}/static/coderag-logo.png">
+  <meta name="twitter:image" content="{{ og_image }}">
+  <meta name="twitter:image:alt" content="{{ og_image_alt }}">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -31,6 +42,7 @@
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows",
     "url": "{{ public_url }}/",
+    "image": "{{ og_image }}",
     "description": "{{ meta_description }}",
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
     "softwareHelp": "https://github.com/Neverdecel/CodeRAG#readme",

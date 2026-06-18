@@ -113,6 +113,25 @@ def test_pygments_stylesheet_served(ui):
     assert ".highlight" in r.text
 
 
+def test_social_share_meta_tags(ui):
+    _, client = ui
+    r = client.get("/")
+    assert r.status_code == 200
+    # Absolute, opaque 1200x630 card pointed at by both Open Graph and Twitter, with
+    # the dimensions/alt that let scrapers render the preview without a re-fetch.
+    assert '<meta property="og:image" content="https://' in r.text
+    assert "/static/og-image.png" in r.text
+    assert '<meta property="og:image:width" content="1200">' in r.text
+    assert '<meta property="og:image:height" content="630">' in r.text
+    assert '<meta property="og:image:type" content="image/png">' in r.text
+    assert 'name="twitter:card" content="summary_large_image"' in r.text
+    assert 'name="twitter:image:alt"' in r.text
+    # The referenced card is actually served by the static mount.
+    img = client.get("/static/og-image.png")
+    assert img.status_code == 200
+    assert img.headers["content-type"] == "image/png"
+
+
 def test_store_distinct_helpers(ui):
     cr, _ = ui
     assert "python" in cr.store.distinct_languages()
