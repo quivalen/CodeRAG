@@ -121,3 +121,73 @@ def test_wizard_collects_choices(home, monkeypatch):
     assert len(plans) == 1
     assert plans[0].target == "hermes"
     assert plans[0].tools == inst.DEFAULT_TOOLS
+
+
+# --- launcher resolution (the venv-activation footgun) --------------------------------
+#
+# An agent launches the server from its own shell, so the command written into its config
+# must resolve there — not merely wherever `coderag install` happened to run.
+
+
+def _patch_venv(monkeypatch, *, prefix: str, base_prefix: str) -> None:
+    monkeypatch.setattr(inst.sys, "prefix", prefix)
+    monkeypatch.setattr(inst.sys, "base_prefix", base_prefix)
+
+
+def test_invocation_bare_for_system_install(monkeypatch):
+    # Not in a venv and `coderag` on PATH → a durable bare command.
+    _patch_venv(monkeypatch, prefix="/usr", base_prefix="/usr")
+    monkeypatch.setattr(inst.shutil, "which", lambda *_a, **_k: "/usr/bin/coderag")
+    assert inst._server_invocation(None) == ("coderag", ["mcp"])
+
+
+def test_invocation_absolute_inside_activated_venv(monkeypatch, tmp_path):
+    # The only `coderag` on PATH is the active venv's own bin/coderag, which disappears
+    # once deactivated → pin that script by absolute path instead of a bare command.
+    bindir = tmp_path / ".venv" / "bin"
+    bindir.mkdir(parents=True)
+    script = bindir / "coderag"
+    script.write_text("#!stub\n")
+    _patch_venv(monkeypatch, prefix=str(tmp_path / ".venv"), base_prefix="/usr")
+    monkeypatch.setattr(inst.sys, "executable", str(bindir / "python"))
+    monkeypatch.setattr(inst.shutil, "which", lambda *_a, **_k: str(script))
+    assert inst._server_invocation(None) == (str(script), ["mcp"])
+
+
+def test_invocation_absolute_when_venv_not_activated(monkeypatch, tmp_path):
+    # Ran via `.venv/bin/coderag install` without activating: `coderag` is not on PATH,
+    # but the env's console script is found in sys.executable's bin dir.
+    bindir = tmp_path / ".venv" / "bin"
+    bindir.mkdir(parents=True)
+    script = bindir / "coderag"
+    script.write_text("#!stub\n")
+    _patch_venv(monkeypatch, prefix=str(tmp_path / ".venv"), base_prefix="/usr")
+    monkeypatch.setattr(inst.sys, "executable", str(bindir / "python"))
+    monkeypatch.setattr(
+        inst.shutil, "which", lambda _n, path=None: str(script) if path else None
+    )
+    assert inst._server_invocation(None) == (str(script), ["mcp"])
+
+
+def test_invocation_bare_for_pipx_shim_outside_venv(monkeypatch, tmp_path):
+    # pipx: in a venv, but the PATH launcher lives outside the venv prefix (~/.local/bin),
+    # so a bare `coderag` resolves without activation.
+    (tmp_path / "venvs" / "coderag" / "bin").mkdir(parents=True)
+    shim = tmp_path / ".local" / "bin" / "coderag"
+    shim.parent.mkdir(parents=True)
+    shim.write_text("#!stub\n")
+    _patch_venv(
+        monkeypatch, prefix=str(tmp_path / "venvs" / "coderag"), base_prefix="/usr"
+    )
+    monkeypatch.setattr(inst.shutil, "which", lambda *_a, **_k: str(shim))
+    assert inst._server_invocation(None) == ("coderag", ["mcp"])
+
+
+def test_invocation_module_fallback_when_no_script(monkeypatch):
+    # Source checkout, no installed console script anywhere → run the module by interpreter.
+    _patch_venv(monkeypatch, prefix="/usr", base_prefix="/usr")
+    monkeypatch.setattr(inst.sys, "executable", "/usr/bin/python3")
+    monkeypatch.setattr(inst.shutil, "which", lambda *_a, **_k: None)
+    cmd, args = inst._server_invocation(None)
+    assert cmd == "/usr/bin/python3"
+    assert args == ["-m", "coderag.surfaces.cli", "mcp"]

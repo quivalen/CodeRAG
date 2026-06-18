@@ -77,17 +77,23 @@ and the honest caveats — is in [`docs/eval.md`](docs/eval.md).
 
 ### ⚡ One line: install + wire into your agent
 
-Download, install, and register CodeRAG as your coding agent's search tool — in a single command:
+Download, install, and register CodeRAG as your coding agent's search tool — in a single command. [pipx](https://pipx.pypa.io) drops it into an isolated environment and puts `coderag` on your `PATH` — exactly what your agent needs to launch the server:
 
 ```bash
-pip install "coderag[mcp] @ git+https://github.com/Neverdecel/CodeRAG" && coderag install
+pipx install "coderag[mcp] @ git+https://github.com/Neverdecel/CodeRAG" && coderag install
 ```
 
 This installs the engine **and** MCP server, then `coderag install` auto-detects **Claude Code**, **Hermes**, and **Codex** (or launches an interactive wizard) and wires CodeRAG in. Restart your agent and it searches a warm, pre-indexed workspace instead of grepping. Preview without writing any config: `coderag install --print`.
 
+> No pipx yet? `sudo apt install pipx` (Debian/Ubuntu) or `brew install pipx` (macOS), then `pipx ensurepath` and open a new shell. Prefer plain `pip`? Install into a virtual environment instead (see **Quick start** below) — a global `pip install` is blocked on Debian/Ubuntu and other [PEP 668](https://peps.python.org/pep-0668/) systems.
+
 ## 🚀 Quick start
 
+Work inside a virtual environment — a global `pip install` is blocked on Debian/Ubuntu and other [PEP 668](https://peps.python.org/pep-0668/) systems (`error: externally-managed-environment`):
+
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
+
 pip install -e .            # core engine (local embeddings included)
 # optional extras:
 pip install -e ".[server]"     # HTTP/REST API
@@ -97,6 +103,11 @@ pip install -e ".[openai]"     # OpenAI (or self-hosted OpenAI-compatible) embed
 pip install -e ".[anthropic]"  # Anthropic (Claude) LLM answers
 pip install -e ".[all]"        # everything above
 ```
+
+> Wiring the MCP server into an agent from a venv? Run `coderag install` through the venv's
+> binary (`.venv/bin/coderag install`) rather than after `activate`, so it records the venv's
+> Python by absolute path — otherwise the bare `coderag` it writes won't resolve when your agent
+> launches the server. Or use **pipx** (above), which keeps `coderag` on `PATH` for good.
 
 Index a codebase and search it — no configuration, no API key:
 

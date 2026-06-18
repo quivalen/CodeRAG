@@ -64,15 +64,68 @@ class Plan:
 # --- shared helpers -------------------------------------------------------------------
 
 
-def _server_invocation(watched_dir: Optional[Path]) -> Tuple[str, List[str]]:
-    """How an agent should launch the server: ``coderag mcp`` if on PATH, else ``python -m``.
+def _within(path: str, prefix: str) -> bool:
+    """Whether ``path`` *lives* inside ``prefix`` — its own location, symlink not followed.
 
-    Mirrors the README's launcher note (``README.md:210``). When ``watched_dir`` is given,
-    a ``--watched-dir`` arg is appended so a globally-configured agent indexes the right
-    tree regardless of where it was launched.
+    The directory is resolved (to normalise ``..`` / symlinked tmp roots) but the final
+    entry is not, so a launcher symlink (e.g. a pipx shim) is judged by where it sits, not
+    by where it points.
     """
-    if shutil.which("coderag"):
+    p = Path(path)
+    loc = p.parent.resolve() / p.name
+    try:
+        loc.relative_to(Path(prefix).resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _env_console_script() -> Optional[str]:
+    """Absolute path to the ``coderag`` console script in *this* interpreter's bin dir.
+
+    ``None`` when there isn't one (e.g. running from a source checkout). Searching only
+    ``sys.executable``'s directory ties the result to the Python we're running under and
+    handles the platform's script extension (``coderag.exe`` on Windows). The directory is
+    taken lexically — *not* via ``resolve()``, which would follow a venv's ``python``
+    symlink back to the base interpreter and miss the venv's own ``coderag`` script.
+    """
+    bindir = Path(sys.executable).parent
+    return shutil.which("coderag", path=str(bindir))
+
+
+def _bare_coderag_is_durable() -> bool:
+    """Whether a bare ``coderag`` will resolve for the *agent*, not just for us right now.
+
+    The agent launches the server from its own shell, so a bare command is only safe when
+    ``coderag`` is on PATH via a location that survives without venv activation: a non-venv
+    (system / user) install, or a launcher outside the current venv prefix (e.g. a pipx
+    shim in ``~/.local/bin``). It is *not* safe when the only ``coderag`` on PATH is the
+    active venv's own ``bin/coderag``, which vanishes the moment the venv is deactivated —
+    the activation footgun this guards against.
+    """
+    on_path = shutil.which("coderag")
+    if not on_path:
+        return False
+    in_venv = sys.prefix != sys.base_prefix
+    if not in_venv:
+        return True
+    return not _within(on_path, sys.prefix)
+
+
+def _server_invocation(watched_dir: Optional[Path]) -> Tuple[str, List[str]]:
+    """How an agent should launch the server.
+
+    The agent runs this from *its* environment, not ours, so a bare ``coderag`` is written
+    only when it will resolve on a PATH the agent also has (:func:`_bare_coderag_is_durable`).
+    Otherwise we pin an absolute target — this environment's ``coderag`` console script, or
+    ``<python> -m coderag.surfaces.cli`` — so the server still launches when the install-time
+    venv isn't active. When ``watched_dir`` is given, ``--watched-dir`` is appended so a
+    globally-configured agent indexes the right tree regardless of where it was launched.
+    """
+    if _bare_coderag_is_durable():
         command, args = "coderag", ["mcp"]
+    elif (script := _env_console_script()) is not None:
+        command, args = script, ["mcp"]
     else:
         command, args = sys.executable, ["-m", "coderag.surfaces.cli", "mcp"]
     if watched_dir is not None:
