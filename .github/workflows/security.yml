@@ -33,6 +33,7 @@ jobs:
         uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
         with:
           python-version: "3.12"
+          enable-cache: true
 
       # Audit the project's full dependency closure (runtime + optional extras) by
       # resolving it from pyproject.toml into a requirements file, then scanning that.
@@ -69,6 +70,7 @@ jobs:
         uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
         with:
           python-version: "3.12"
+          enable-cache: true
 
       # Static security analysis of the package source — a Python-focused second
       # opinion alongside CodeQL. Gates on MEDIUM+ severity findings; known false
