@@ -5,7 +5,7 @@
 - `coderag/config.py`, `coderag/types.py`: Immutable `Config` and shared dataclasses.
 - `coderag/embeddings/`: `EmbeddingProvider` protocol + `fastembed` (default), `openai`, `fake`.
 - `coderag/chunking/`: Symbol-aware chunking (`python_ast.py`, `treesitter.py`, line-window `base.py`).
-- `coderag/store/`: `sqlite_store.py` (source of truth + FTS5) and `vector_index.py` (FAISS Flat/IVF cache).
+- `coderag/store/`: `lance_store.py` — a single embedded LanceDB store (chunk metadata, BM25, and vectors).
 - `coderag/retrieval/`: Hybrid dense + BM25 search fused with RRF.
 - `coderag/indexer.py`, `coderag/watch.py`: Incremental indexing and the debounced watcher.
 - `coderag/_ignore.py`: Shared ignore-glob matching used by both the indexer and `fs_search`.
@@ -29,10 +29,10 @@
 - First-party module is `coderag`; surfaces must stay thin — no engine logic in `surfaces/`.
 
 ## Architecture Invariants
-- SQLite is the source of truth; the FAISS index is a rebuildable cache (`rebuild_from_store`).
-- `chunks.id` is the FAISS id and is `AUTOINCREMENT` (ids never reused).
-- Incremental indexing is delete-before-add (no duplicate/stale vectors); unchanged files skip via content hash.
-- Embedding dimension comes from the provider, not a constant; a model change triggers a rebuild.
+- One embedded LanceDB store holds metadata + BM25 + vectors; it's rebuildable by re-indexing from source.
+- `chunks.id` is a store-managed integer id used as the fusion/hydrate key.
+- Incremental indexing is delete-before-add (no duplicate/stale rows); unchanged files skip via size+mtime then content hash.
+- Embedding dimension comes from the provider, not a constant; a model change clears the store for a clean re-index.
 
 ## Testing Guidelines
 - Place tests in `tests/` as `test_*.py`; keep them deterministic and offline (use the `fake` provider fixture).

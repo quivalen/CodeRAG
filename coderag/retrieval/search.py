@@ -10,12 +10,11 @@ from coderag.embeddings import EmbeddingProvider
 from coderag.retrieval.fusion import reciprocal_rank_fusion
 from coderag.retrieval.graph import neighbor_ids
 from coderag.retrieval.query_type import fusion_weights
-from coderag.store.sqlite_store import SQLiteStore
-from coderag.store.vector_index import FaissVectorIndex
 from coderag.types import SearchHit
 
 if TYPE_CHECKING:
     from coderag.retrieval.rerank import Reranker
+    from coderag.store.lance_store import LanceStore
 
 logger = logging.getLogger(__name__)
 
@@ -25,14 +24,12 @@ class HybridSearcher:
         self,
         config: Config,
         provider: EmbeddingProvider,
-        store: SQLiteStore,
-        vectors: FaissVectorIndex,
+        store: "LanceStore",
         reranker: Optional["Reranker"] = None,
     ) -> None:
         self.config = config
         self.provider = provider
         self.store = store
-        self.vectors = vectors
         self.reranker = reranker
 
     def search(self, query: str, top_k: int) -> List[SearchHit]:
@@ -45,17 +42,16 @@ class HybridSearcher:
             pool = max(self.config.rerank_candidates, top_k)
         fetch_k = max(self.config.fetch_k, pool)
 
-        # Dense retrieval.
+        # Dense retrieval (vector ANN over the store).
         qvec = self.provider.embed_query(query)
-        dense_ids, dense_scores = self.vectors.search(qvec, fetch_k)
+        dense = self.store.vector_search(qvec, fetch_k)
         similarity: Dict[int, float] = {
-            int(i): float(max(0.0, min(1.0, s)))
-            for i, s in zip(dense_ids, dense_scores, strict=False)
+            cid: float(max(0.0, min(1.0, s))) for cid, s in dense
         }
-        dense_ranked = [int(i) for i in dense_ids]
+        dense_ranked = [cid for cid, _ in dense]
 
-        # Lexical retrieval (BM25 over FTS5).
-        lexical_ranked = [cid for cid, _ in self.store.fts_search(query, fetch_k)]
+        # Lexical retrieval (BM25 over the store).
+        lexical_ranked = [cid for cid, _ in self.store.lexical_search(query, fetch_k)]
 
         # Fuse, then trim to the candidate pool (top_k, or deeper when reranking).
         # Weights may adapt to the query type (dense-up for NL, BM25-up for identifiers).
@@ -94,7 +90,7 @@ class HybridSearcher:
                 SearchHit(
                     chunk_id=cid,
                     path=row["path"],
-                    symbol=row["symbol"],
+                    symbol=row["symbol"] or None,
                     kind=row["kind"],
                     language=row["language"],
                     start_line=int(row["start_line"]),

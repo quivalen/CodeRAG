@@ -1,1 +1,1 @@
-"""Persistent storage: SQLite as the source of truth, FAISS as a rebuildable cache."""
+"""Persistent storage: a single embedded LanceDB store (metadata + BM25 + vectors)."""

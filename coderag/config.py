@@ -28,22 +28,49 @@ DEFAULT_LANGUAGES: Tuple[str, ...] = (
 )
 
 # Directories/globs never worth indexing. Note we deliberately do NOT ignore ``tests`` —
-# people search their tests too.
+# people search their tests too. The dependency/cache entries matter most at home/system
+# scale (e.g. indexing ``/home``), where they are the bulk of the file count; each
+# ``<name>/*`` entry prunes that directory wholesale anywhere in the tree.
 DEFAULT_IGNORE_GLOBS: Tuple[str, ...] = (
+    # VCS
     ".git/*",
     ".hg/*",
     ".svn/*",
-    "node_modules/*",
+    # build / packaging output
+    "build/*",
+    "dist/*",
+    "target/*",
+    "*.egg-info/*",
+    ".next/*",
+    ".nuxt/*",
+    # language / tool caches
+    "__pycache__/*",
+    ".mypy_cache/*",
+    ".pytest_cache/*",
+    ".ruff_cache/*",
+    ".tox/*",
+    ".ipynb_checkpoints/*",
+    ".gradle/*",
+    ".terraform/*",
+    ".coderag/*",
+    # virtualenvs / vendored dependencies
     ".venv/*",
     "venv/*",
     "env/*",
-    "__pycache__/*",
-    "*.egg-info/*",
-    "build/*",
-    "dist/*",
-    ".mypy_cache/*",
-    ".pytest_cache/*",
-    ".coderag/*",
+    "node_modules/*",
+    "site-packages/*",
+    "vendor/*",
+    # user/home caches (dominant at /home scale)
+    ".cache/*",
+    ".local/*",
+    ".npm/*",
+    ".cargo/*",
+    ".rustup/*",
+    ".m2/*",
+    ".nuget/*",
+    # editor metadata
+    ".idea/*",
+    ".vscode/*",
 )
 
 
@@ -117,6 +144,10 @@ class Config:
     # --- What to index ---
     languages: Tuple[str, ...] = DEFAULT_LANGUAGES
     ignore_globs: Tuple[str, ...] = DEFAULT_IGNORE_GLOBS
+    # Honor .gitignore files while walking (in addition to ignore_globs), so a repo's own
+    # build/output exclusions are respected. On by default; disable with
+    # CODERAG_GITIGNORE=0 or `--no-gitignore`.
+    use_gitignore: bool = True
     # Index any UTF-8-decodable file as plain text, even with an unknown/absent extension
     # (Dockerfile, Makefile, LICENSE, .log, ...). Off by default so code repos aren't
     # polluted; turn on (CODERAG_INDEX_ALL_TEXT / `coderag mcp --all-text`) to make
@@ -127,12 +158,6 @@ class Config:
     max_chunk_lines: int = 200  # split oversized symbols into windows above this
     window_lines: int = 60  # fallback line-window size
     window_overlap: int = 10
-
-    # --- Vector index ---
-    index_type: str = "auto"  # "auto" | "flat" | "ivf"
-    ivf_threshold: int = 50_000  # switch flat->ivf above this many vectors
-    ivf_nlist: int = 0  # 0 => derived from corpus size
-    ivf_nprobe: int = 16
 
     # --- Retrieval ---
     top_k: int = 8
@@ -182,6 +207,11 @@ class Config:
     # --- Indexing throughput ---
     embed_batch_size: int = 64
     index_workers: int = 4
+    # Embedding device for the local (fastembed) provider. "auto" uses a CUDA GPU when
+    # onnxruntime exposes one (10-50x faster indexing) and falls back to CPU otherwise;
+    # "cpu"/"cuda" force it. A missing/broken GPU always degrades to CPU rather than failing.
+    embed_device: str = "auto"  # "auto" | "cpu" | "cuda"
+    embed_threads: int = 0  # ONNX CPU threads (0 => library default)
 
     # --- Optional LLM answer surface ---
     # Which backend turns retrieved chunks into a grounded answer.
@@ -224,14 +254,6 @@ class Config:
     demo_max_answers: int = 5  # LLM answers allowed per browser session
     demo_cooldown_seconds: int = 20  # minimum seconds between answers in a session
 
-    @property
-    def db_path(self) -> Path:
-        return self.store_dir / "coderag.db"
-
-    @property
-    def faiss_path(self) -> Path:
-        return self.store_dir / "index.faiss"
-
     def with_overrides(self, **kwargs: object) -> "Config":
         """Return a copy with the given fields replaced (config stays immutable)."""
         return replace(self, **kwargs)  # type: ignore[arg-type]
@@ -251,8 +273,6 @@ class Config:
             ),
             watched_dir=_env_path("CODERAG_WATCHED_DIR", Path.cwd()),
             store_dir=_env_path("CODERAG_STORE_DIR", Path.cwd() / ".coderag"),
-            index_type=_env_str("CODERAG_INDEX_TYPE", cls.index_type),
-            ivf_threshold=_env_int("CODERAG_IVF_THRESHOLD", cls.ivf_threshold),
             top_k=_env_int("CODERAG_TOP_K", cls.top_k),
             fetch_k=_env_int("CODERAG_FETCH_K", cls.fetch_k),
             rrf_k=_env_int("CODERAG_RRF_K", cls.rrf_k),
@@ -280,6 +300,8 @@ class Config:
             ),
             embed_batch_size=_env_int("CODERAG_EMBED_BATCH", cls.embed_batch_size),
             index_workers=_env_int("CODERAG_WORKERS", cls.index_workers),
+            embed_device=_env_str("CODERAG_EMBED_DEVICE", cls.embed_device),
+            embed_threads=_env_int("CODERAG_EMBED_THREADS", cls.embed_threads),
             llm_provider=_env_str("CODERAG_LLM_PROVIDER", cls.llm_provider),
             chat_model=_env_str("CODERAG_CHAT_MODEL", cls.chat_model),
             anthropic_api_key=os.getenv("ANTHROPIC_API_KEY"),
@@ -290,6 +312,9 @@ class Config:
             api_key=os.getenv("CODERAG_API_KEY"),
             cors_origins=_env_tuple("CODERAG_CORS_ORIGINS", cls.cors_origins),
             index_all_text=_env_bool("CODERAG_INDEX_ALL_TEXT", cls.index_all_text),
+            # CODERAG_IGNORE_GLOBS *appends* extra excludes to the built-in defaults.
+            ignore_globs=DEFAULT_IGNORE_GLOBS + _env_tuple("CODERAG_IGNORE_GLOBS", ()),
+            use_gitignore=_env_bool("CODERAG_GITIGNORE", cls.use_gitignore),
             mcp_auto_index=_env_bool("CODERAG_MCP_AUTO_INDEX", cls.mcp_auto_index),
             mcp_watch=_env_bool("CODERAG_MCP_WATCH", cls.mcp_watch),
             mcp_snippet_lines=_env_int(

@@ -22,7 +22,7 @@ keywords:
   - rag
   - embeddings
   - semantic-search
-  - faiss
+  - lancedb
 maintainers:
   - name: Neverdecel
     url: https://github.com/Neverdecel

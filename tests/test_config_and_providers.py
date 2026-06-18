@@ -11,8 +11,7 @@ from coderag.embeddings import EmbeddingProvider, get_provider
 def test_config_defaults_and_derived_paths(tmp_path):
     cfg = Config(store_dir=tmp_path / ".coderag")
     assert cfg.provider == "fastembed"
-    assert cfg.db_path == tmp_path / ".coderag" / "coderag.db"
-    assert cfg.faiss_path == tmp_path / ".coderag" / "index.faiss"
+    assert cfg.store_dir == tmp_path / ".coderag"
 
 
 def test_config_is_immutable_and_copies():
@@ -35,6 +34,30 @@ def test_from_env_ignores_bad_ints(monkeypatch):
     monkeypatch.setenv("CODERAG_TOP_K", "not-a-number")
     cfg = Config.from_env()
     assert cfg.top_k == 8  # falls back to default
+
+
+def test_env_ignore_globs_append_to_defaults(monkeypatch):
+    from coderag.config import DEFAULT_IGNORE_GLOBS
+
+    monkeypatch.setenv("CODERAG_IGNORE_GLOBS", "secret/*, *.bin")
+    cfg = Config.from_env()
+    assert set(DEFAULT_IGNORE_GLOBS) <= set(cfg.ignore_globs)  # defaults kept
+    assert "secret/*" in cfg.ignore_globs and "*.bin" in cfg.ignore_globs
+
+
+def test_default_ignores_cover_dependency_and_cache_dirs():
+    from coderag.config import DEFAULT_IGNORE_GLOBS
+
+    for junk in ("site-packages/*", ".cache/*", "node_modules/*", "target/*"):
+        assert junk in DEFAULT_IGNORE_GLOBS
+
+
+def test_env_embed_device_and_threads(monkeypatch):
+    monkeypatch.setenv("CODERAG_EMBED_DEVICE", "cuda")
+    monkeypatch.setenv("CODERAG_EMBED_THREADS", "8")
+    cfg = Config.from_env()
+    assert cfg.embed_device == "cuda"
+    assert cfg.embed_threads == 8
 
 
 def test_secrets_are_kept_out_of_repr():

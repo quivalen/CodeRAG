@@ -50,7 +50,13 @@ def get_provider(config: Config) -> EmbeddingProvider:
     if provider == "fastembed":
         from coderag.embeddings.fastembed_provider import FastEmbedProvider
 
-        return FastEmbedProvider(config.model, cache_dir=config.cache_dir)
+        return FastEmbedProvider(
+            config.model,
+            cache_dir=config.cache_dir,
+            device=config.embed_device,
+            threads=config.embed_threads,
+            batch_size=config.embed_batch_size,
+        )
     if provider == "openai":
         from coderag.embeddings.openai_provider import OpenAIEmbeddingProvider
 

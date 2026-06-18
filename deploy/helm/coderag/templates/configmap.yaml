@@ -7,8 +7,6 @@ metadata:
 data:
   CODERAG_PROVIDER: {{ .Values.config.provider | quote }}
   CODERAG_MODEL: {{ .Values.config.model | quote }}
-  CODERAG_INDEX_TYPE: {{ .Values.config.indexType | quote }}
-  CODERAG_IVF_THRESHOLD: {{ .Values.config.ivfThreshold | quote }}
   CODERAG_TOP_K: {{ .Values.config.topK | quote }}
   CODERAG_LLM_PROVIDER: {{ .Values.config.llmProvider | quote }}
   CODERAG_CHAT_MODEL: {{ .Values.config.chatModel | quote }}

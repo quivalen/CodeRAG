@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+import textwrap
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -147,6 +148,49 @@ def detect_targets() -> List[str]:
     if (Path.home() / ".codex").exists():
         found.append("codex")
     return found
+
+
+# Whole-home / whole-system locations that are almost never the right thing to index: too
+# many files to finish in reasonable time, and (for "/") even pseudo-filesystems. The
+# wizard warns before committing to one. The natural unit is a single project/repo.
+_BROAD_ROOTS = {
+    "/home",
+    "/usr",
+    "/etc",
+    "/var",
+    "/opt",
+    "/mnt",
+    "/srv",
+    "/root",
+}
+
+
+def default_workspace(start: Optional[Path] = None) -> Path:
+    """Best default for the workspace prompt: the enclosing git repo root, else cwd.
+
+    Running the installer from inside a project should index that whole project — not a
+    stray subdirectory (too narrow to be useful) and certainly not the user's whole home
+    (too broad to finish). Walking up to the nearest ``.git`` finds the natural per-repo
+    root, which is the scope CodeRAG is tuned for.
+    """
+    start = (start or Path.cwd()).resolve()
+    for d in (start, *start.parents):
+        if (d / ".git").exists():
+            return d
+    return start
+
+
+def _is_broad_root(path: Path) -> bool:
+    """Heuristic: is ``path`` a whole-home/whole-system location rather than a project?"""
+    try:
+        rp = path.expanduser().resolve()
+    except OSError:  # pragma: no cover - resolve() rarely raises here
+        rp = path.expanduser()
+    if rp == Path(rp.anchor):  # the filesystem root, e.g. "/"
+        return True
+    if rp == Path.home().resolve():
+        return True
+    return str(rp) in _BROAD_ROOTS
 
 
 # --- per-target writers ---------------------------------------------------------------
@@ -336,13 +380,46 @@ def _ask_tools() -> List[str]:
     return picked or list(DEFAULT_TOOLS)
 
 
+def _describe_indexing(watched: Path) -> None:
+    """Tell the user what indexing this path entails — large trees are supported.
+
+    A broad root (``/home``, ``/``) is a legitimate choice — CodeRAG is meant to handle it.
+    We set expectations (the first pass takes longer and runs in the background) rather than
+    discourage it, and flag the one genuine footgun: ``/`` descends into pseudo-filesystems.
+    """
+    print(f"\n  → CodeRAG will index: {watched}")
+    if _is_broad_root(watched):
+        print(
+            textwrap.indent(
+                textwrap.dedent(
+                    """\
+                    This is a large tree (e.g. /home can be ~125k files). CodeRAG indexes it
+                    in the background and streams results as it goes — the first pass just
+                    takes longer. It skips version-control, build, and dependency directories
+                    (node_modules, .venv, __pycache__, …) automatically. For "/" specifically,
+                    exclude pseudo-filesystems like /proc and /sys."""
+                ),
+                "    ",
+            )
+        )
+    print(
+        "    It is indexed in the background the first time the agent's server starts, so\n"
+        "    search works right away and fills in as it goes. Check it anytime with\n"
+        "    `coderag status` or the index_status tool."
+    )
+
+
 def run_wizard(detected: List[str], default_watched: Path) -> List[Plan]:
     """Collect install choices interactively. Returns one :class:`Plan` per chosen target."""
     print("CodeRAG install wizard\n----------------------")
     targets = _ask_targets(detected)
     watched = Path(
-        _ask("Workspace directory to index", str(default_watched))
+        _ask(
+            "Workspace directory to index (a repo root, or a larger tree like ~/projects)",
+            str(default_watched),
+        )
     ).expanduser()
+    _describe_indexing(watched)
     plans: List[Plan] = []
     for t in targets:
         # Only Hermes supports per-server tool filtering in its config.

@@ -26,29 +26,28 @@ coderag/
 ├── llm.py              # Optional streamed LLM answer over retrieved chunks
 ├── embeddings/         # EmbeddingProvider protocol + fastembed / openai / fake
 ├── chunking/           # Symbol-aware chunking: python_ast, treesitter, line-window base
-├── store/              # SQLite source of truth + pluggable FAISS vector index
-│   ├── sqlite_store.py #   files/chunks/vectors + FTS5 lexical search
-│   └── vector_index.py #   FaissVectorIndex: Flat (exact) / IVF (scale)
+├── store/              # Single embedded LanceDB store
+│   └── lance_store.py  #   files/chunks + BM25 (FTS) + vectors (ANN) in one place
 ├── retrieval/          # Hybrid search: dense + BM25, fused with RRF
 └── surfaces/           # cli.py · http_api.py (FastAPI) · webui.py · mcp_server.py (MCP)
 ```
 
 ### Design invariants (don't break these)
 
-- **SQLite is the source of truth; FAISS is a rebuildable cache.** Vectors are stored as
-  BLOBs in SQLite, so `FaissVectorIndex.rebuild_from_store()` can always reconstruct the
-  index. `ensure_consistent()` does this automatically when counts disagree.
-- **`chunks.id` is the FAISS id and is `AUTOINCREMENT`** — ids are never reused, which keeps
-  a stale cache from resurrecting deleted content.
-- **Delete-before-add.** A changed file's old chunks are removed from both SQLite and FAISS
-  before new ones are added (`Indexer._write`). This is the bug the old `monitor.py` had.
+- **One LanceDB store holds everything** (chunk metadata, text/BM25, and vectors/ANN). It is
+  rebuildable from source: re-indexing recreates it, and a `--full` pass clears and rebuilds.
+- **`chunks.id` is a store-managed integer id** used as the fusion/hydrate key; ids are not
+  reused within a run.
+- **Delete-before-add.** A changed file's old rows are removed before new ones are added
+  (`Indexer._write` → `LanceStore.write_file(replace=True)`), so editing never accumulates
+  stale or duplicate rows.
 - **The embedding dimension comes from the provider**, never a hard-coded constant. A model
-  change is detected via `meta.embed_dim` and triggers a clean rebuild.
+  change is detected via the store's `meta.json` and clears the store for a clean re-index.
 - **Writes serialize; reads don't block.** All indexing/deletion goes through one lock on the
-  `CodeRAG` facade (`_index_lock`), and `FaissVectorIndex` guards its own add/remove/search/
-  rebuild — so the MCP server's background index and live watcher run safely alongside
+  `CodeRAG` facade (`_index_lock`); the store buffers writes on the writer and reads query
+  committed data — so the MCP server's background index and live watcher run safely alongside
   concurrent agent searches. Indexing may parallelize chunk+embed across `index_workers`
-  threads, but the SQLite/FAISS writes stay single-writer (`Indexer._write`).
+  threads, but the store writes stay single-writer (`Indexer._write`).
 
 ## Quality gate
 

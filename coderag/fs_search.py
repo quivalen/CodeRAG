@@ -27,9 +27,9 @@ import subprocess
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
-from coderag._ignore import ignore_dir_names, is_ignored
+from coderag._ignore import walk_files
 from coderag._lines import split_lines
 from coderag.config import DEFAULT_IGNORE_GLOBS
 
@@ -71,22 +71,6 @@ class _ContentMatch:
 def _rg_available() -> bool:
     """Whether ripgrep is on PATH. Indirected so tests can force the Python path."""
     return shutil.which("rg") is not None
-
-
-def _iter_files(root: Path, ignore_globs: Sequence[str]) -> Iterator[Tuple[Path, str]]:
-    """Yield ``(absolute_path, posix_rel)`` for every non-ignored file under ``root``."""
-    ignore_dirs = ignore_dir_names(ignore_globs)
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ignore_dirs]
-        for name in filenames:
-            abs_path = Path(dirpath) / name
-            try:
-                rel = abs_path.relative_to(root).as_posix()
-            except ValueError:  # pragma: no cover - defensive
-                continue
-            if is_ignored(rel, ignore_globs, ignore_dirs):
-                continue
-            yield abs_path, rel
 
 
 def _glob_matches(rel: str, glob: str) -> bool:
@@ -226,6 +210,7 @@ def search_files(
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
     ignore_globs: Sequence[str] = DEFAULT_IGNORE_GLOBS,
+    use_gitignore: bool = True,
     ignore_case: bool = False,
     max_file_bytes: int = _MAX_FILE_BYTES,
     redact: bool = True,
@@ -261,7 +246,9 @@ def search_files(
     if target == "files":
         rels = sorted(
             rel
-            for _, rel in _iter_files(root_path, ignore_globs)
+            for _, rel in walk_files(
+                root_path, ignore_globs, use_gitignore=use_gitignore
+            )
             if _glob_matches(rel, pattern)
         )
         page, truncated, next_offset = _paginate(rels, offset, limit)
@@ -285,7 +272,9 @@ def search_files(
 
     files = [
         (abs_path, rel)
-        for abs_path, rel in _iter_files(root_path, ignore_globs)
+        for abs_path, rel in walk_files(
+            root_path, ignore_globs, use_gitignore=use_gitignore
+        )
         if file_glob is None or _glob_matches(rel, file_glob)
     ]
 

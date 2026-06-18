@@ -11,6 +11,7 @@ import logging
 import os
 import sys
 import textwrap
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -29,6 +30,8 @@ def _build_config(args: argparse.Namespace) -> Config:
         overrides["provider"] = args.provider
     if getattr(args, "model", None):
         overrides["model"] = args.model
+    if getattr(args, "use_gitignore", None) is not None:
+        overrides["use_gitignore"] = args.use_gitignore
     return Config.from_env(**overrides)
 
 
@@ -37,6 +40,16 @@ def _build_config(args: argparse.Namespace) -> Config:
 
 def cmd_index(args: argparse.Namespace) -> int:
     cr = CodeRAG(_build_config(args))
+    if not args.quiet:
+        # The provider/model loads on first index access; on a fresh install that is a
+        # one-off model download. Say so on stderr, so the wait isn't a mystery.
+        print(
+            f"Preparing to index {cr.config.watched_dir} "
+            "(first run downloads the embedding model)…",
+            file=sys.stderr,
+            flush=True,
+        )
+    started = time.monotonic()
     stats = cr.indexer.index(
         Path(args.path).expanduser() if args.path else None,
         full=args.full,
@@ -44,7 +57,7 @@ def cmd_index(args: argparse.Namespace) -> int:
     )
     print(
         f"Indexed {stats.files_indexed} file(s), skipped {stats.files_skipped}, "
-        f"removed {stats.files_removed}. "
+        f"removed {stats.files_removed} in {time.monotonic() - started:.1f}s. "
         f"Total: {stats.total_files} files / {stats.total_chunks} chunks."
     )
     return 0
@@ -235,7 +248,9 @@ def cmd_install(args: argparse.Namespace) -> int:
     from coderag import install as inst
 
     default_watched = (
-        Path(args.watched_dir).expanduser() if args.watched_dir else Path.cwd()
+        Path(args.watched_dir).expanduser()
+        if args.watched_dir
+        else inst.default_workspace()
     )
     explicit_watched = Path(args.watched_dir).expanduser() if args.watched_dir else None
     interactive = sys.stdin.isatty()
@@ -311,6 +326,21 @@ def cmd_install(args: argparse.Namespace) -> int:
         print("\nNext steps:")
         for s in sorted(steps):
             print(f"  - {s}")
+
+    wd = next((p.watched_dir for p in plans if p.watched_dir is not None), Path.cwd())
+    print("\nHow indexing works:")
+    print(
+        "  CodeRAG indexes your workspace the first time the agent starts its server. It\n"
+        "  runs in the background, so search works right away and fills in as it goes —\n"
+        "  seconds for a repo. Large trees (a whole home/system) are supported too; the\n"
+        "  first pass just takes longer. It skips version-control, build, and dependency\n"
+        "  directories automatically (see `coderag index --help` for throughput options)."
+    )
+    print("\nHandy commands:")
+    print(f"  coderag status --watched-dir {wd}   # totals + where the index lives")
+    print(
+        f"  coderag index  --watched-dir {wd}   # build/refresh it now, with progress"
+    )
     return 0 if all(r.action != "error" for r in final) else 1
 
 
@@ -346,6 +376,19 @@ def _add_common(p: argparse.ArgumentParser) -> None:
         "any OpenAI-compatible/local server via OPENAI_BASE_URL) | fake.",
     )
     p.add_argument("--model", help="Embedding model name.")
+    p.add_argument(
+        "--gitignore",
+        dest="use_gitignore",
+        action="store_true",
+        default=None,
+        help="Honor .gitignore files while indexing/searching (default).",
+    )
+    p.add_argument(
+        "--no-gitignore",
+        dest="use_gitignore",
+        action="store_false",
+        help="Do not honor .gitignore files.",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

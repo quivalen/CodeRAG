@@ -39,7 +39,7 @@ Coding agents like Claude Code and Codex locate code by *running searches* — g
 repeat — which burns tokens and round-trips and reduces to literal keyword matching. CodeRAG
 turns the workspace into a **warm, pre-indexed** engine: a single query returns the right
 functions and files ranked by **meaning *and* keyword**, with exact `path:line` citations. The
-embedding model loads once, so each query is one in-process lookup (FAISS + BM25 + fusion), not
+embedding model loads once, so each query is one in-process lookup (vector ANN + BM25 + fusion), not
 a multi-round shell loop — and over MCP (`coderag mcp`, below) it becomes the agent's search tool.
 
 **Proof from the eval harness** — this repo's 24 natural-language → file queries (90 files /
@@ -72,7 +72,7 @@ and the honest caveats — is in [`docs/eval.md`](docs/eval.md).
 - **Drop-in for AI coding agents — one command.** `coderag install` wires the **MCP server** into **Claude Code**, **Hermes**, and **Codex** (auto-detect or an interactive wizard, idempotent, with backups) so they search a warm, pre-indexed workspace instead of slow grep/glob/read loops — ranked `path:line` results from a single call, index kept live as you edit. Works on a plain file directory too, not just code.
 - **Measured, not guessed.** A built-in **evaluation harness** (`coderag eval`) scores retrieval quality — recall@k, MRR, nDCG@k at file *or* symbol level — and can mine a benchmark straight from your git history. Every default (1:1 hybrid, reranker opt-in, adaptive fusion off) is the choice the harness validated, including across an external repo.
 - **Incremental & live.** Content-hashed indexing only re-embeds files that changed; a debounced watcher keeps the index current as you code. No duplicate or stale vectors.
-- **Built to scale.** Exact `Flat` search for small repos, automatic switch to approximate `IVF` past a threshold so it stays fast at 100k+ chunks.
+- **Built to scale.** An embedded [LanceDB](https://github.com/lancedb/lancedb) store: brute-force exact search for small repos, automatic ANN indexing past a threshold so it stays fast at 100k+ chunks.
 - **Five surfaces, one engine.** CLI · Python library · HTTP/REST · web UI · MCP server — all thin wrappers over the same `CodeRAG` object.
 
 ### ⚡ One line: install + wire into your agent
@@ -158,7 +158,7 @@ from coderag import CodeRAG, Config
 cr = CodeRAG(Config.from_env(watched_dir="/path/to/repo"))
 cr.index()
 
-for hit in cr.search("how is the FAISS index persisted?"):
+for hit in cr.search("how is the vector index persisted?"):
     print(f"{hit.location}  {hit.symbol}  (sim={hit.similarity:.2f})")
     print(hit.text)
 ```
@@ -197,7 +197,7 @@ See it live (read-only, indexing this repo): **<https://coderag-ui.neverdecel.co
 Tools like Claude Code and Codex locate code with iterative `grep`/`glob`/read loops. CodeRAG
 exposes the same workspace as a **Model Context Protocol** server, so an agent gets fast,
 ranked `path:line` results from a single call against a **warm, pre-indexed** workspace — the
-embedding model loads once and every query is then one in-process lookup (FAISS + BM25 +
+embedding model loads once and every query is then one in-process lookup (vector ANN + BM25 +
 fusion), not a multi-round shell search.
 
 ```bash
@@ -327,21 +327,20 @@ scheduled reindex — in [`deploy/README.md`](deploy/README.md).
 graph LR
     A[Source files] --> B[Symbol-aware chunking<br/>ast / tree-sitter]
     B --> C[Embeddings<br/>fastembed · OpenAI · self-hosted]
-    C --> D[(SQLite store<br/>chunks + vectors + FTS5)]
-    D --> E[FAISS index<br/>Flat → IVF]
+    C --> D[(LanceDB store<br/>chunks + vectors + BM25)]
     Q[Query] --> F[Dense + BM25]
-    E --> F
     D --> F
     F --> G[Reciprocal Rank Fusion]
     G --> H[Ranked hits<br/>path:line + score]
 ```
 
-- **SQLite is the source of truth** (chunk text, line ranges, symbols, content hashes, and the
-  raw vectors). The **FAISS index is a rebuildable cache** — it can always be reconstructed
-  from SQLite, so switching models or index types never corrupts your data.
-- Each file's content is **hashed**; unchanged files are skipped on re-index. A changed file's
-  old chunks are removed from *both* the store and the vector index **before** new ones are
-  added — so editing never accumulates stale or duplicate vectors.
+- **One embedded LanceDB store** holds everything — chunk text, line ranges, symbols, content
+  hashes, the vectors (ANN), and the BM25 index — so there is no separate cache to keep in
+  sync. The store is also a rebuildable view of your code: it can always be re-indexed from
+  source, so switching embedding models never corrupts your data.
+- Each file's content is **hashed**; unchanged files are skipped on re-index (a cheap
+  size+mtime check avoids even reading them). A changed file's old chunks are removed
+  **before** new ones are added — so editing never accumulates stale or duplicate vectors.
 
 ## ⚙️ Configuration
 
@@ -372,7 +371,7 @@ no API key needed for a local server:
 ollama serve && ollama pull llama3.1
 export OPENAI_BASE_URL=http://localhost:11434/v1   # Ollama's OpenAI-compatible endpoint
 export CODERAG_CHAT_MODEL=llama3.1
-coderag search "how is the FAISS index persisted" --answer   # answer written locally
+coderag search "how is the vector index persisted" --answer   # answer written locally
 ```
 
 ### Common settings
@@ -385,9 +384,7 @@ table is in [`docs/configuration.md`](docs/configuration.md).
 | `CODERAG_PROVIDER` | `fastembed` | Embedding backend: `fastembed` (local) · `openai` (OpenAI API **or** any OpenAI-compatible/local server) · `fake` |
 | `CODERAG_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model (`coderag eval --list-models`) |
 | `CODERAG_WATCHED_DIR` | cwd | Codebase to index |
-| `CODERAG_STORE_DIR` | `./.coderag` | Where the DB + index live |
-| `CODERAG_INDEX_TYPE` | `auto` | `auto` · `flat` · `ivf` |
-| `CODERAG_IVF_THRESHOLD` | `50000` | Vectors before switching Flat → IVF |
+| `CODERAG_STORE_DIR` | `./.coderag` | Where the LanceDB store lives |
 | `CODERAG_TOP_K` | `8` | Results returned |
 | `OPENAI_BASE_URL` | – | Point at a self-hosted / local OpenAI-compatible server (Ollama, vLLM, LM Studio, LocalAI) — enables local embeddings **and** local answers |
 | `OPENAI_API_KEY` | – | OpenAI **cloud** embeddings / answers (optional for a local server) |
@@ -431,7 +428,7 @@ Apache License 2.0 — see [LICENSE](LICENSE).
 
 ## 🙏 Acknowledgments
 
-[FAISS](https://github.com/facebookresearch/faiss) · [fastembed](https://github.com/qdrant/fastembed) ·
+[LanceDB](https://github.com/lancedb/lancedb) · [fastembed](https://github.com/qdrant/fastembed) ·
 [tree-sitter](https://tree-sitter.github.io/tree-sitter/) · [FastAPI](https://fastapi.tiangolo.com/) ·
 [Jinja](https://jinja.palletsprojects.com/) · [Pygments](https://pygments.org/) · [watchdog](https://github.com/gorakhargosh/watchdog)
 

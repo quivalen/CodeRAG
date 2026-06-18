@@ -194,7 +194,7 @@ def test_index_status_reports_totals_and_flag(tmp_path):
     cr, mcp, state, _ = _make(tmp_path, DEMO)
     r = _call(mcp, "index_status", {})
     assert r["total_files"] == 2
-    assert r["total_chunks"] == cr.vectors.ntotal
+    assert r["total_chunks"] == cr.store.total_chunks()
     assert r["indexing"] == "ready"
 
     state.indexing = True
@@ -207,7 +207,7 @@ def test_reindex_picks_up_new_file_and_guards_concurrency(tmp_path):
     write(repo / "extra.py", "def extra():\n    return 1\n")
     r = _call(mcp, "reindex", {})
     assert r["total_files"] == 3
-    assert cr.store.total_chunks() == cr.vectors.ntotal
+    assert cr.store.total_chunks() == cr.store.total_chunks()
 
     state.indexing = True  # a run already in progress -> guarded
     assert "error" in _call(mcp, "reindex", {})
@@ -218,6 +218,16 @@ def test_warm_up_is_safe(tmp_path):
     cr, _, _, _ = _make(tmp_path, DEMO)
     _warm_up(cr)  # must not raise with any provider
     cr.close()
+
+
+def test_notify_keeps_stdout_clean(capsys):
+    # Lifecycle messages must go to stderr only — stdout is the stdio MCP wire protocol.
+    from coderag.surfaces.mcp_server import _notify
+
+    _notify("indexing started")
+    captured = capsys.readouterr()
+    assert "indexing started" in captured.err
+    assert captured.out == ""
 
 
 # --- all-text (general file-directory) indexing ---
@@ -273,7 +283,6 @@ def test_parallel_indexing_matches_serial(tmp_path):
         out = (
             stats.total_chunks,
             cr.store.total_chunks(),
-            cr.vectors.ntotal,
             sorted(cr.store.all_file_paths()),
         )
         cr.close()
@@ -281,9 +290,9 @@ def test_parallel_indexing_matches_serial(tmp_path):
 
     serial = build(1, "store_serial")
     parallel = build(4, "store_parallel")
+    assert serial[0] == parallel[0]  # stats agree
     assert serial[1] == parallel[1] > 0  # identical chunk count
-    assert serial[1] == serial[2] and parallel[1] == parallel[2]  # store == FAISS
-    assert serial[3] == parallel[3]  # identical file set
+    assert serial[2] == parallel[2]  # identical file set
 
 
 def test_search_is_safe_during_concurrent_indexing(tmp_path):
@@ -308,7 +317,7 @@ def test_search_is_safe_during_concurrent_indexing(tmp_path):
     t = threading.Thread(target=hammer_search)
     t.start()
     try:
-        # Re-index (FAISS add/remove) while searches (FAISS reads) run concurrently.
+        # Re-index (store writes) while searches (store reads) run concurrently.
         for _ in range(3):
             for i in range(25, 45):
                 write(repo / f"f{i}.py", "def g():\n    return 'more tokens here'\n")
@@ -321,7 +330,5 @@ def test_search_is_safe_during_concurrent_indexing(tmp_path):
         t.join(timeout=5)
 
     assert not errors, errors
-    assert (
-        cr.store.total_chunks() == cr.vectors.ntotal
-    )  # invariant holds after the race
+    assert cr.store.total_chunks() == 25  # the 20 churned files were pruned
     cr.close()

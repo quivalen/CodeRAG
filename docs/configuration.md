@@ -53,7 +53,7 @@ export OPENAI_BASE_URL=http://localhost:11434/v1   # Ollama's OpenAI-compatible 
 export CODERAG_CHAT_MODEL=llama3.1                  # the model name your server serves
 
 # 3. Search with a locally-generated answer:
-coderag search "how is the FAISS index persisted" --answer
+coderag search "how is the vector index persisted" --answer
 ```
 
 Other local servers expose the same OpenAI-compatible API — only the base URL and model
@@ -105,7 +105,7 @@ coderag index --provider openai
 ```
 
 > Changing the embedding model (its dimension) triggers a one-time index rebuild — that's
-> expected and safe (SQLite is the source of truth; the FAISS index is a rebuildable cache).
+> expected and safe (the LanceDB store is rebuildable — re-indexing recreates it from source).
 
 ## Local embedding models
 
@@ -158,7 +158,7 @@ optional.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CODERAG_WATCHED_DIR` | cwd | Codebase to index/search. |
-| `CODERAG_STORE_DIR` | `./.coderag` | Where the SQLite DB + FAISS index live. |
+| `CODERAG_STORE_DIR` | `./.coderag` | Where the LanceDB store lives. |
 | `CODERAG_INDEX_ALL_TEXT` | `false` | Index any UTF-8 text file (docs/config/extensionless), not just code. Binary files are always skipped. |
 
 ### Retrieval & quality
@@ -185,8 +185,6 @@ optional.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CODERAG_INDEX_TYPE` | `auto` | `auto` (Flat → IVF past the threshold) · `flat` (exact) · `ivf` (approximate). |
-| `CODERAG_IVF_THRESHOLD` | `50000` | Vectors before `auto` switches Flat → IVF. |
 | `CODERAG_WORKERS` | `4` | Worker threads for chunking + embedding (`1` = serial; a big lever for remote/OpenAI embeddings). |
 
 ### HTTP API server (`coderag serve`)

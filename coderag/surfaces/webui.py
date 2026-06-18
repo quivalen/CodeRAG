@@ -153,15 +153,15 @@ def _llm_status(config: "Config") -> Tuple[bool, str]:
 def _searcher_for(cr: "CodeRAG", dense: float, lexical: float) -> "HybridSearcher":
     """The facade's searcher, or an ad-hoc one when weights are tuned live.
 
-    Reuses the already-loaded provider/store/vectors so changing weights never reloads
-    the index — only the cheap fusion weighting differs.
+    Reuses the already-loaded provider/store so changing weights never reloads the index —
+    only the cheap fusion weighting differs.
     """
     if dense == cr.config.dense_weight and lexical == cr.config.lexical_weight:
         return cr.searcher
     from coderag.retrieval.search import HybridSearcher
 
     cfg = cr.config.with_overrides(dense_weight=dense, lexical_weight=lexical)
-    return HybridSearcher(cfg, cr.provider, cr.store, cr.vectors)
+    return HybridSearcher(cfg, cr.provider, cr.store)
 
 
 def _apply_filters(

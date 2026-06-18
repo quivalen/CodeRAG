@@ -123,6 +123,43 @@ def test_wizard_collects_choices(home, monkeypatch):
     assert plans[0].tools == inst.DEFAULT_TOOLS
 
 
+# --- workspace-scope guidance (large trees are supported) -----------------------------
+
+
+def test_default_workspace_prefers_git_root(home):
+    repo = Path.cwd()
+    (repo / ".git").mkdir()
+    deep = repo / "pkg" / "deep"
+    deep.mkdir(parents=True)
+    # Run from a subdirectory: the natural scope is the whole repo, not the subdir.
+    assert inst.default_workspace(deep) == repo.resolve()
+
+
+def test_default_workspace_falls_back_to_start(home):
+    start = Path.cwd() / "loose"
+    start.mkdir()
+    assert inst.default_workspace(start) == start.resolve()
+
+
+def test_is_broad_root_flags_home_and_system(home):
+    assert inst._is_broad_root(Path("/"))  # filesystem root
+    assert inst._is_broad_root(Path("/usr"))
+    assert inst._is_broad_root(Path.home())  # the user's whole home
+    assert not inst._is_broad_root(Path.cwd())  # a normal project dir
+
+
+def test_wizard_describes_large_tree_support(home, monkeypatch, capsys):
+    # Choosing "/" is a legitimate large-tree choice: the wizard sets expectations
+    # (background, takes longer) and flags the /proc footgun, without discouraging it.
+    answers = iter(["1", "/", ""])  # claude, watched=/, (no tools prompt for claude)
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
+    inst.run_wizard([], Path.cwd())
+    out = capsys.readouterr().out
+    assert "large tree" in out
+    assert "/proc" in out  # the one genuine footgun for "/"
+    assert "almost always what you want" not in out  # no longer discourages
+
+
 # --- launcher resolution (the venv-activation footgun) --------------------------------
 #
 # An agent launches the server from its own shell, so the command written into its config

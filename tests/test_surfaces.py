@@ -148,12 +148,11 @@ def test_watcher_apply_handles_edit_and_delete(repo_with_code):
     write(new, "def extra():\n    return 1\n")
     _apply(cr, str(new))
     assert cr.store.total_chunks() > n0
-    assert cr.store.total_chunks() == cr.vectors.ntotal
 
     new.unlink()
     _apply(cr, str(new))
     assert "extra.py" not in cr.store.all_file_paths()
-    assert cr.store.total_chunks() == cr.vectors.ntotal
+    assert cr.store.total_chunks() == n0  # back to the pre-edit count
 
 
 def test_watcher_handler_collects_only_code_paths():

@@ -1,14 +1,14 @@
 {"query": "where is reciprocal rank fusion implemented", "relevant_files": ["coderag/retrieval/fusion.py"], "relevant_symbols": ["reciprocal_rank_fusion"], "source": "curated"}
 {"query": "how are dense and lexical search results combined into one ranking", "relevant_files": ["coderag/retrieval/search.py"], "relevant_symbols": ["HybridSearcher.search"], "source": "curated"}
 {"query": "where are a changed file's old chunks removed before new ones are added", "relevant_files": ["coderag/indexer.py"], "relevant_symbols": ["Indexer._index_file"], "source": "curated"}
-{"query": "how is the FAISS index rebuilt from the SQLite store", "relevant_files": ["coderag/store/vector_index.py"], "relevant_symbols": ["FaissVectorIndex.rebuild_from_store"], "source": "curated"}
-{"query": "where does the vector index choose between flat and IVF", "relevant_files": ["coderag/store/vector_index.py"], "relevant_symbols": ["FaissVectorIndex._choose_kind"], "source": "curated"}
-{"query": "how are query vectors searched in the FAISS index", "relevant_files": ["coderag/store/vector_index.py"], "relevant_symbols": ["FaissVectorIndex.search"], "source": "curated"}
-{"query": "how is the number of IVF clusters derived from corpus size", "relevant_files": ["coderag/store/vector_index.py"], "relevant_symbols": ["_derive_nlist"], "source": "curated"}
-{"query": "where is BM25 keyword search over the full text index", "relevant_files": ["coderag/store/sqlite_store.py"], "relevant_symbols": ["SQLiteStore.fts_search"], "source": "curated"}
-{"query": "how does the store detect a model or embedding dimension change on startup", "relevant_files": ["coderag/store/sqlite_store.py"], "relevant_symbols": ["SQLiteStore.bootstrap"], "source": "curated"}
-{"query": "where are search results hydrated from the database by chunk id", "relevant_files": ["coderag/store/sqlite_store.py"], "relevant_symbols": ["SQLiteStore.hydrate"], "source": "curated"}
-{"query": "how are full text search query strings sanitized", "relevant_files": ["coderag/store/sqlite_store.py"], "relevant_symbols": ["_sanitize_fts"], "source": "curated"}
+{"query": "how is the FAISS index rebuilt from the SQLite store", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["FaissVectorIndex.rebuild_from_store"], "source": "curated"}
+{"query": "where does the vector index choose between flat and IVF", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["FaissVectorIndex._choose_kind"], "source": "curated"}
+{"query": "how are query vectors searched in the FAISS index", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["FaissVectorIndex.search"], "source": "curated"}
+{"query": "how is the number of IVF clusters derived from corpus size", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["_derive_nlist"], "source": "curated"}
+{"query": "where is BM25 keyword search over the full text index", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["SQLiteStore.fts_search"], "source": "curated"}
+{"query": "how does the store detect a model or embedding dimension change on startup", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["SQLiteStore.bootstrap"], "source": "curated"}
+{"query": "where are search results hydrated from the database by chunk id", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["SQLiteStore.hydrate"], "source": "curated"}
+{"query": "how are full text search query strings sanitized", "relevant_files": ["coderag/store/lance_store.py"], "relevant_symbols": ["_sanitize_fts"], "source": "curated"}
 {"query": "how does the filesystem watcher start watching and applying changes", "relevant_files": ["coderag/watch.py"], "relevant_symbols": ["watch"], "source": "curated"}
 {"query": "where are python functions and classes extracted as symbol spans", "relevant_files": ["coderag/chunking/python_ast.py"], "relevant_symbols": ["extract_spans"], "source": "curated"}
 {"query": "how is an LLM answer streamed over retrieved code chunks", "relevant_files": ["coderag/llm.py"], "relevant_symbols": ["stream_answer"], "source": "curated"}

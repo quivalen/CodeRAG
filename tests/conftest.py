@@ -21,7 +21,6 @@ def config(tmp_path: Path) -> Config:
         provider="fake",
         watched_dir=tmp_path / "repo",
         store_dir=tmp_path / "store",
-        ivf_threshold=20,  # tiny so IVF-path tests don't need huge corpora
     )
 
 

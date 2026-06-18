@@ -56,7 +56,7 @@ def test_get_reranker_built_when_enabled(config):
 def test_reranker_reorders_and_sets_score(config):
     cr = _indexed(config)
     searcher = HybridSearcher(
-        cr.config, cr.provider, cr.store, cr.vectors, reranker=KeywordReranker()
+        cr.config, cr.provider, cr.store, reranker=KeywordReranker()
     )
     hits = searcher.search("validate session token", top_k=2)
     assert hits
@@ -69,7 +69,7 @@ def test_reranker_reorders_and_sets_score(config):
 def test_rerank_trims_to_top_k(config):
     cr = _indexed(config)
     searcher = HybridSearcher(
-        cr.config, cr.provider, cr.store, cr.vectors, reranker=KeywordReranker()
+        cr.config, cr.provider, cr.store, reranker=KeywordReranker()
     )
     assert len(searcher.search("token", top_k=1)) == 1
 
@@ -77,7 +77,7 @@ def test_rerank_trims_to_top_k(config):
 def test_reranker_empty_query(config):
     cr = _indexed(config)
     searcher = HybridSearcher(
-        cr.config, cr.provider, cr.store, cr.vectors, reranker=KeywordReranker()
+        cr.config, cr.provider, cr.store, reranker=KeywordReranker()
     )
     assert searcher.search("   ", top_k=3) == []
 

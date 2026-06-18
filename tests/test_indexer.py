@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from coderag.api import CodeRAG
 from tests.conftest import write
 
@@ -18,7 +20,7 @@ def test_index_creates_chunks(config):
     stats = cr.index()
     assert stats.files_indexed == 2
     assert stats.total_chunks >= 2
-    assert cr.vectors.ntotal == stats.total_chunks
+    assert cr.store.total_chunks() == stats.total_chunks
 
 
 def test_unchanged_files_are_skipped(config):
@@ -36,19 +38,14 @@ def test_editing_a_file_does_not_duplicate(config):
     write(path, "def alpha():\n    return 1\n")
     cr.index()
     chunks_before = cr.store.total_chunks()
-    vectors_before = cr.vectors.ntotal
-    assert chunks_before == vectors_before
+    assert chunks_before >= 1
 
     # Edit and reindex.
     write(path, "def alpha():\n    return 100\n\ndef gamma():\n    return 3\n")
     stats = cr.index()
     assert stats.chunks_removed >= 1  # old chunks were deleted first
-    # Store and FAISS stay in lock-step (no stale/duplicate vectors).
-    assert cr.store.total_chunks() == cr.vectors.ntotal
-    # The new content is searchable; the stale content is gone.
-    rows = cr.store.hydrate(
-        cr.store.chunk_ids_for_file(cr.store.get_file("a.py")["id"])
-    )
+    # The new content is searchable; the stale content is gone (no duplicates).
+    rows = cr.store.hydrate(cr.store.chunk_ids_for_path("a.py"))
     joined = "\n".join(r["text"] for r in rows.values())
     assert "return 100" in joined
     assert "return 1\n" not in joined or "return 100" in joined
@@ -61,13 +58,13 @@ def test_deleted_file_is_pruned(config):
     write(a, "def alpha():\n    return 1\n")
     write(b, "def beta():\n    return 2\n")
     cr.index()
-    assert cr.store.total_chunks() == cr.vectors.ntotal
+    chunks_with_b = cr.store.total_chunks()
 
     b.unlink()
     stats = cr.index()
     assert stats.files_removed == 1
     assert "b.py" not in cr.store.all_file_paths()
-    assert cr.store.total_chunks() == cr.vectors.ntotal
+    assert cr.store.total_chunks() < chunks_with_b  # b's chunks are gone
 
 
 def test_ignored_dirs_are_skipped(config):
@@ -82,6 +79,18 @@ def test_ignored_dirs_are_skipped(config):
     assert not any(".git" in p for p in paths)
 
 
+def test_dependency_and_cache_dirs_are_skipped(config):
+    cr = _cr(config)
+    write(config.watched_dir / "src" / "a.py", "def alpha():\n    return 1\n")
+    write(config.watched_dir / "site-packages" / "dep.py", "def dep():\n    return 1\n")
+    write(config.watched_dir / ".cache" / "c.py", "def c():\n    return 1\n")
+    cr.index()
+    paths = cr.store.all_file_paths()
+    assert "src/a.py" in paths
+    assert not any("site-packages" in p for p in paths)
+    assert not any(".cache" in p for p in paths)
+
+
 def test_full_rebuild_resets(config):
     cr = _cr(config)
     write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")
@@ -89,7 +98,7 @@ def test_full_rebuild_resets(config):
     n1 = cr.store.total_chunks()
     stats = cr.index(full=True)
     assert stats.total_chunks == n1  # same content, rebuilt cleanly
-    assert cr.store.total_chunks() == cr.vectors.ntotal
+    assert cr.store.total_chunks() == n1
 
 
 def test_get_file_line_numbers_use_chunk_convention(config):
@@ -106,6 +115,45 @@ def test_get_file_line_numbers_use_chunk_convention(config):
     assert cr.get_file("f.txt", 1, 2) == "\n".join(expected[:2])
 
 
+def test_stat_skip_avoids_reread_of_unchanged_files(config, monkeypatch):
+    # On a re-index, an untouched file must be skipped via the cheap (size, mtime) check
+    # WITHOUT reading its bytes — the dominant cost saver for a large tree.
+    cr = _cr(config)
+    write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")
+    cr.index()
+
+    orig_read = Path.read_bytes
+
+    def boom(self: Path) -> bytes:
+        if self.name == "a.py":
+            raise AssertionError("re-read an unchanged file instead of stat-skipping")
+        return orig_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", boom)
+    stats = cr.index()
+    assert stats.files_indexed == 0
+    assert stats.files_skipped == 1
+
+
+def test_index_progress_is_reported(config, capsys):
+    # progress=True narrates the run on stderr so a long index isn't a silent wait.
+    cr = _cr(config)
+    write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")
+    cr.indexer.index(progress=True)
+    err = capsys.readouterr().err
+    assert "Scanning" in err  # discovery phase is announced
+    assert "✓ Indexed" in err  # final summary line
+
+
+def test_index_progress_is_silent_when_off(config, capsys):
+    # progress=False (the default, and what the MCP background index uses) stays quiet.
+    cr = _cr(config)
+    write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")
+    cr.indexer.index(progress=False)
+    err = capsys.readouterr().err
+    assert "Scanning" not in err and "✓ Indexed" not in err
+
+
 def test_index_survives_reopen(config, tmp_path):
     cr = _cr(config)
     write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")
@@ -114,5 +162,4 @@ def test_index_survives_reopen(config, tmp_path):
     cr.close()
 
     cr2 = CodeRAG(config)
-    assert cr2.store.total_chunks() == n
-    assert cr2.vectors.ntotal == n  # FAISS cache reloaded, consistent
+    assert cr2.store.total_chunks() == n  # persisted across reopen

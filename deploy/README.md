@@ -27,8 +27,8 @@ workspace, scheduled re-indexing, and sensible security defaults.
 
 ## How it's designed (read this first)
 
-CodeRAG keeps its index in **SQLite** (the source of truth) plus a **FAISS** cache, and
-the engine is a **single writer** — the FAISS file is written non-atomically, so two
+CodeRAG keeps its index in a single embedded **LanceDB** store, and
+the engine is a **single writer** — the store is written non-atomically, so two
 processes writing one index would corrupt it. The chart is built around that fact:
 
 - **One replica, `Recreate` strategy, `ReadWriteOnce` PVC.** Never scale the writer
@@ -495,6 +495,6 @@ helm template coderag deploy/helm/coderag -f deploy/helm/coderag/ci/full-values.
 - **Single writer by design** — do not raise `replicas`. For higher search throughput,
   put a cache/load balancer in front of the read endpoints; the index itself stays
   single-writer.
-- **`ReadWriteOnce`** ties the index to one node at a time; that's expected for SQLite.
+- **`ReadWriteOnce`** ties the index to one node at a time; that's expected for the embedded store.
 - The **UI**, when enabled, maintains a *separate* index from the server. For a single
   shared index, run the server and point browsers/tools at its REST API.

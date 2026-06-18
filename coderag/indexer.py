@@ -1,32 +1,70 @@
 """Incremental indexing orchestration.
 
-Ties chunking -> embedding -> SQLite -> FAISS together with content-hash change detection.
-The critical correctness property (which the old ``monitor.py`` got wrong): a changed file's
-*old* chunks are removed from both the store and the vector index **before** the new ones are
-added, so re-saving a file never accumulates duplicate or stale vectors.
+Ties chunking -> embedding -> the LanceDB store together with content-hash change detection.
+The critical correctness property: a changed file's *old* chunks are removed from the store
+**before** the new ones are added (``write_file(..., replace=True)``), so re-saving a file
+never accumulates duplicate or stale rows.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
-import os
+import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 
 import numpy as np
 
-from coderag._ignore import ignore_dir_names, is_ignored
+from coderag._ignore import ignore_dir_names, is_ignored, walk_files
 from coderag.chunking import chunk_file
 from coderag.chunking.languages import detect_language
 from coderag.config import Config
 from coderag.embeddings import EmbeddingProvider
-from coderag.store.sqlite_store import SQLiteStore
-from coderag.store.vector_index import FaissVectorIndex
 from coderag.types import Chunk, IndexStats
 
+if TYPE_CHECKING:
+    from coderag.store.lance_store import LanceStore
+
 logger = logging.getLogger(__name__)
+
+
+class _ProgressReporter:
+    """Live, human-facing indexing progress, written to stderr (stdout stays clean).
+
+    A large index is otherwise a silent wait — the very problem behind an agent sitting at
+    "Working… 10 min" while an over-broad root is crawled. This narrates *both* phases: the
+    discovery walk (which hashes every candidate before a single chunk is embedded) and the
+    embedding pass. On a TTY it redraws one line in place; otherwise (agent terminals,
+    captured logs) it prints throttled newline updates so output stays readable. It is a
+    no-op unless ``enabled`` — the library facade and the MCP background index pass
+    ``progress=False`` and stay quiet.
+    """
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self._tty = bool(getattr(sys.stderr, "isatty", lambda: False)())
+        self._next = 0.0  # monotonic time of the next allowed (unforced) update
+
+    def update(self, msg: str, *, force: bool = False) -> None:
+        """Show ``msg``, throttled so per-file calls don't flood the terminal/logs."""
+        if not self.enabled:
+            return
+        now = time.monotonic()
+        if not force and now < self._next:
+            return
+        self._next = now + (0.1 if self._tty else 2.0)
+        sys.stderr.write(f"\r\x1b[2K{msg}" if self._tty else msg + "\n")
+        sys.stderr.flush()
+
+    def done(self, msg: str) -> None:
+        """Emit a final line and stop redrawing (clears the in-place line on a TTY)."""
+        if not self.enabled:
+            return
+        sys.stderr.write(f"\r\x1b[2K{msg}\n" if self._tty else msg + "\n")
+        sys.stderr.flush()
 
 
 @dataclass(slots=True)
@@ -36,6 +74,8 @@ class _Work:
     text: str
     content_hash: str
     mtime: float
+    size: int
+    existed: bool  # whether the file already had rows (→ replace, delete-before-add)
 
 
 class Indexer:
@@ -43,13 +83,11 @@ class Indexer:
         self,
         config: Config,
         provider: EmbeddingProvider,
-        store: SQLiteStore,
-        vectors: FaissVectorIndex,
+        store: "LanceStore",
     ) -> None:
         self.config = config
         self.provider = provider
         self.store = store
-        self.vectors = vectors
         self._ignore_dirs = ignore_dir_names(config.ignore_globs)
 
     # --- public ---
@@ -64,27 +102,44 @@ class Indexer:
         root = self.config.watched_dir.resolve()
         target = (target or self.config.watched_dir).resolve()
         prune = target == root  # only a full-root pass removes vanished files
+        rep = _ProgressReporter(progress)
 
         stats = IndexStats()
         if full:
-            self._reset()
+            self.store.clear()
 
-        # 1. Discover candidates and detect what actually changed (cheap hash check).
+        # 1. Discover candidates and detect what actually changed (cheap stat/hash check).
+        #    Preload all file metadata once (one scan) so discovery does no per-file query.
+        metas = self.store.all_file_metas()
+        rep.update(f"Scanning {target} for files to index…", force=True)
         walked: set[str] = set()
         work: List[_Work] = []
         for abs_path, rel, language in self._walk(target, root):
             walked.add(rel)
-            item = self._maybe_work(abs_path, rel, language)
+            item = self._maybe_work(abs_path, rel, language, metas)
             if item is None:
                 stats.files_skipped += 1
             else:
                 work.append(item)
+            rep.update(
+                f"Scanning {target} — {len(walked)} file(s) seen, "
+                f"{len(work)} to index, {stats.files_skipped} unchanged/skipped…"
+            )
+        if work:
+            rep.update(
+                f"Embedding {len(work)} changed file(s) "
+                f"({stats.files_skipped} unchanged/skipped)…",
+                force=True,
+            )
+        else:
+            rep.update(
+                f"Up to date — {stats.files_skipped} file(s) unchanged.", force=True
+            )
 
         # 2. (Re)index changed files. Chunking + embedding (the CPU/network cost) may run
-        #    in parallel across files (config.index_workers); the SQLite + FAISS writes
-        #    stay on this single thread to preserve the delete-before-add invariant and
-        #    the single-connection store.
-        for added, removed in self._embed_and_write(work, progress=progress):
+        #    in parallel across files (config.index_workers); the store writes stay on this
+        #    single thread to preserve the delete-before-add invariant and single writer.
+        for added, removed in self._embed_and_write(work, reporter=rep):
             stats.chunks_added += added
             stats.chunks_removed += removed
             stats.files_indexed += 1
@@ -92,28 +147,54 @@ class Indexer:
         # 3. Prune files that disappeared from disk (full-root passes only).
         if prune:
             for rel in set(self.store.all_file_paths()) - walked:
-                removed_ids = self.store.delete_file(rel)
-                self.vectors.remove(removed_ids)
+                removed = self.store.delete_file(rel)
                 stats.files_removed += 1
-                stats.chunks_removed += len(removed_ids)
+                stats.chunks_removed += removed
 
-        # 4. Persist FAISS (rebuilding to IVF if we crossed the scale threshold).
-        if not self.vectors.maybe_upgrade(self.store):
-            self.vectors.save()
+        # 4. Persist. A full pass that changed something rebuilds the FTS/vector indexes
+        #    and compacts; an incremental/single-file pass just flushes (new rows are
+        #    searchable via LanceDB's flat scan of the unindexed tail) so a watcher edit
+        #    never triggers a whole-index rebuild.
+        changed = stats.files_indexed > 0 or stats.files_removed > 0
+        if prune and changed:
+            self.store.optimize()
+        else:
+            self.store.flush()
 
         final = self.store.stats()
         stats.total_files = final.total_files
         stats.total_chunks = final.total_chunks
+        rep.done(
+            f"✓ Indexed {stats.files_indexed} file(s) — "
+            f"{stats.total_files} total / {stats.total_chunks} chunks."
+        )
         return stats
 
     # --- internals ---
 
-    def _reset(self) -> None:
-        for rel in list(self.store.all_file_paths()):
-            self.store.delete_file(rel)
-        self.vectors.rebuild_from_store(self.store)  # -> empty
-
-    def _maybe_work(self, abs_path: Path, rel: str, language: str) -> Optional[_Work]:
+    def _maybe_work(
+        self,
+        abs_path: Path,
+        rel: str,
+        language: str,
+        metas: Dict[str, Dict[str, Any]],
+    ) -> Optional[_Work]:
+        existing = metas.get(rel)
+        try:
+            st = abs_path.stat()
+        except OSError as exc:
+            logger.warning("Cannot stat %s: %s", abs_path, exc)
+            return None
+        # Cheap fast-path: if size and mtime are unchanged, skip the read+hash entirely.
+        # The hash stays the authority on "did content change" — this only avoids the read
+        # for the common untouched case (the dominant cost of re-indexing a large tree).
+        if (
+            existing is not None
+            and existing.get("size") is not None
+            and int(existing["size"]) == st.st_size
+            and abs(float(existing.get("mtime") or 0.0) - st.st_mtime) < 1e-6
+        ):
+            return None
         try:
             data = abs_path.read_bytes()
         except OSError as exc:
@@ -124,61 +205,54 @@ class Indexer:
         if b"\x00" in data[:8192]:
             return None  # binary file (NUL byte in the head) — never index as text
         content_hash = hashlib.sha256(data).hexdigest()
-        existing = self.store.get_file(rel)
-        if existing is not None and existing["content_hash"] == content_hash:
-            return None  # unchanged -> no embedding cost
+        if existing is not None and existing.get("content_hash") == content_hash:
+            return None  # content unchanged (e.g. touched) -> no embedding cost
         text = data.decode("utf-8", errors="replace")
-        return _Work(rel, language, text, content_hash, abs_path.stat().st_mtime)
+        return _Work(
+            rel,
+            language,
+            text,
+            content_hash,
+            st.st_mtime,
+            st.st_size,
+            existing is not None,
+        )
 
     def _embed_and_write(
-        self, work: List[_Work], *, progress: bool
+        self, work: List[_Work], *, reporter: _ProgressReporter
     ) -> Iterator[Tuple[int, int]]:
         """Chunk+embed each file (optionally across worker threads) and apply the writes.
 
         Embedding is the expensive, parallelizable step and touches no shared mutable
-        state, so it runs in a thread pool when ``index_workers > 1``. The store/FAISS
-        writes are drained here on the single calling thread, so the no-duplicate
-        (delete-before-add) invariant and the single-writer store are preserved.
+        state, so it runs in a thread pool when ``index_workers > 1``. The store writes are
+        drained here on the single calling thread, so the no-duplicate (delete-before-add)
+        invariant and the single-writer store are preserved.
         """
         if not work:
             return
         workers = max(1, self.config.index_workers)
-        bar = self._progress_bar(len(work), progress)
-        try:
-            if workers > 1 and len(work) > 1:
-                from concurrent.futures import ThreadPoolExecutor, as_completed
+        total = len(work)
+        done = 0
+        if workers > 1 and len(work) > 1:
+            from concurrent.futures import ThreadPoolExecutor, as_completed
 
-                with ThreadPoolExecutor(max_workers=workers) as pool:
-                    futures = {pool.submit(self._prepare, item): item for item in work}
-                    for fut in as_completed(futures):
-                        chunks, vectors = fut.result()
-                        yield self._write(futures[fut], chunks, vectors)
-                        if bar is not None:
-                            bar.update(1)
-            else:
-                for item in work:
-                    chunks, vectors = self._prepare(item)
-                    yield self._write(item, chunks, vectors)
-                    if bar is not None:
-                        bar.update(1)
-        finally:
-            if bar is not None:
-                bar.close()
-
-    @staticmethod
-    def _progress_bar(total: int, progress: bool):  # type: ignore[no-untyped-def]
-        if not progress:
-            return None
-        try:
-            from tqdm import tqdm
-
-            return tqdm(total=total, desc="Indexing", unit="file")
-        except Exception:  # pragma: no cover
-            return None
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(self._prepare, item): item for item in work}
+                for fut in as_completed(futures):
+                    chunks, vectors = fut.result()
+                    yield self._write(futures[fut], chunks, vectors)
+                    done += 1
+                    reporter.update(f"Embedding {done}/{total} file(s)…")
+        else:
+            for item in work:
+                chunks, vectors = self._prepare(item)
+                yield self._write(item, chunks, vectors)
+                done += 1
+                reporter.update(f"Embedding {done}/{total} file(s)…")
 
     def _prepare(self, item: _Work) -> Tuple[List[Chunk], Optional[np.ndarray]]:
-        """Chunk and embed a file. Pure with respect to the store/FAISS, so it is safe to
-        run in a worker thread; the resulting writes are applied by :meth:`_write`."""
+        """Chunk and embed a file. Pure with respect to the store, so it is safe to run in
+        a worker thread; the resulting writes are applied by :meth:`_write`."""
         chunks = chunk_file(item.text, item.language, self.config)
         if not chunks:
             return [], None
@@ -188,27 +262,20 @@ class Indexer:
     def _write(
         self, item: _Work, chunks: List[Chunk], vectors: Optional[np.ndarray]
     ) -> Tuple[int, int]:
-        """Apply a prepared file: remove its old chunks (store + FAISS) before adding the
-        new ones. Must run single-threaded — it is the only writer."""
-        removed = 0
-        existing = self.store.get_file(item.rel)
-        if existing is not None:
-            old_ids = self.store.delete_chunks_for_file(int(existing["id"]))
-            self.vectors.remove(old_ids)
-            removed = len(old_ids)
+        """Apply a prepared file to the store (delete-before-add for a replacement).
 
-        file_id = self.store.upsert_file(
-            item.rel, item.language, item.content_hash, item.mtime
+        Must run single-threaded — it is the only writer.
+        """
+        return self.store.write_file(
+            item.rel,
+            item.language,
+            item.content_hash,
+            item.mtime,
+            item.size,
+            chunks,
+            vectors,
+            replace=item.existed,
         )
-
-        if not chunks or vectors is None:
-            return 0, removed
-
-        new_ids = self.store.add_chunks(
-            file_id, chunks, vectors, self.provider.model_id
-        )
-        self.vectors.add(np.array(new_ids, dtype="int64"), vectors)
-        return len(new_ids), removed
 
     def _walk(self, target: Path, root: Path) -> Iterator[Tuple[Path, str, str]]:
         if target.is_file():
@@ -218,17 +285,19 @@ class Indexer:
                 yield target, rel, language
             return
 
-        for dirpath, dirnames, filenames in os.walk(target):
-            # prune ignored directories in place for speed
-            dirnames[:] = [d for d in dirnames if d not in self._ignore_dirs]
-            for name in filenames:
-                abs_path = Path(dirpath) / name
-                rel = self._rel(abs_path, root)
-                if not rel or self._ignored(rel):
-                    continue
-                language = detect_language(name, all_text=self.config.index_all_text)
-                if language:
-                    yield abs_path, rel, language
+        # walk_files owns dir-pruning + ignore-glob + .gitignore matching, shared with
+        # fs_search so semantic and exact search see exactly the same files.
+        for abs_path, rel in walk_files(
+            target,
+            self.config.ignore_globs,
+            root=root,
+            use_gitignore=self.config.use_gitignore,
+        ):
+            language = detect_language(
+                abs_path.name, all_text=self.config.index_all_text
+            )
+            if language:
+                yield abs_path, rel, language
 
     @staticmethod
     def _rel(abs_path: Path, root: Path) -> Optional[str]:

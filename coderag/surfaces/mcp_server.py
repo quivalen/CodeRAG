@@ -18,7 +18,9 @@ MCP SDK introspects the tools' real type hints to generate their input/output sc
 
 import json
 import logging
+import sys
 import threading
+import time
 from typing import TYPE_CHECKING, List, Literal, Optional
 
 if TYPE_CHECKING:
@@ -28,6 +30,19 @@ if TYPE_CHECKING:
     from coderag.types import SearchHit
 
 logger = logging.getLogger(__name__)
+
+
+def _notify(msg: str) -> None:
+    """Surface a server lifecycle line on stderr.
+
+    The stdio transport owns stdout (it is the MCP wire protocol), so anything meant for a
+    human watching the server has to go to stderr — which is where agents capture server
+    logs. Without this, a first run is silent through the model download and the initial
+    index, so the agent looks hung. Also logged for structured-logging setups.
+    """
+    print(f"[coderag] {msg}", file=sys.stderr, flush=True)
+    logger.info(msg)
+
 
 _INSTRUCTIONS = (
     "CodeRAG indexes this workspace for fast search. Two complementary search tools, both "
@@ -356,6 +371,8 @@ def run_mcp(
     state = _State()
     mcp = build_mcp(cr, state=state)
 
+    _notify(f"starting — workspace: {cr.config.watched_dir}")
+    _notify("loading the embedding model (first run downloads it; may take a minute)…")
     _warm_up(cr)
 
     if auto_index:
@@ -364,10 +381,21 @@ def run_mcp(
         state.indexing = True
 
         def _initial_index() -> None:
+            _notify(
+                "building the initial index in the background — search works now and "
+                "returns more as it finishes (call index_status to check progress)"
+            )
+            started = time.monotonic()
             try:
-                cr.index()
+                stats = cr.index()
             except Exception:  # pragma: no cover - defensive
                 logger.exception("Initial MCP index failed.")
+                _notify("initial index FAILED — results may be incomplete (see logs)")
+            else:
+                _notify(
+                    f"initial index ready: {stats.total_files} files / "
+                    f"{stats.total_chunks} chunks in {time.monotonic() - started:.0f}s"
+                )
             finally:
                 state.indexing = False
 
@@ -384,6 +412,7 @@ def run_mcp(
             daemon=True,
         ).start()
 
+    _notify("ready for requests")
     try:
         mcp.run(transport=transport)
     finally:

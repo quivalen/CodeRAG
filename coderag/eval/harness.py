@@ -145,13 +145,13 @@ def compare_modes(
             adaptive_fusion=False,
             graph_expansion=False,
         )
-        searcher = HybridSearcher(cfg, cr.provider, cr.store, cr.vectors)
+        searcher = HybridSearcher(cfg, cr.provider, cr.store)
         results.append(
             evaluate(searcher.search, cases, label=label, ks=ks, level=level)
         )
     if adaptive:
         cfg = cr.config.with_overrides(adaptive_fusion=True, graph_expansion=False)
-        searcher = HybridSearcher(cfg, cr.provider, cr.store, cr.vectors)
+        searcher = HybridSearcher(cfg, cr.provider, cr.store)
         results.append(
             evaluate(searcher.search, cases, label="adaptive", ks=ks, level=level)
         )
@@ -162,7 +162,7 @@ def compare_modes(
             adaptive_fusion=False,
             graph_expansion=True,
         )
-        searcher = HybridSearcher(cfg, cr.provider, cr.store, cr.vectors)
+        searcher = HybridSearcher(cfg, cr.provider, cr.store)
         results.append(
             evaluate(searcher.search, cases, label="hybrid+graph", ks=ks, level=level)
         )
@@ -173,9 +173,7 @@ def compare_modes(
             adaptive_fusion=False,
             graph_expansion=False,
         )
-        searcher = HybridSearcher(
-            cfg, cr.provider, cr.store, cr.vectors, reranker=reranker
-        )
+        searcher = HybridSearcher(cfg, cr.provider, cr.store, reranker=reranker)
         results.append(
             evaluate(searcher.search, cases, label="hybrid+rerank", ks=ks, level=level)
         )

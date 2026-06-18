@@ -1,8 +1,9 @@
 """The public CodeRAG facade — the one object every surface (CLI, HTTP, UI) routes through.
 
-Holds the wired-together engine: embedding provider, SQLite store, FAISS vector index,
-indexer, and hybrid searcher. Collaborators are built lazily so constructing a ``CodeRAG``
-is cheap and importing this module pulls in no heavy dependencies.
+Holds the wired-together engine: embedding provider, the LanceDB store (chunk metadata +
+text/BM25 + vectors/ANN in one place), the indexer, and the hybrid searcher. Collaborators
+are built lazily so constructing a ``CodeRAG`` is cheap and importing this module pulls in no
+heavy dependencies.
 """
 
 from __future__ import annotations
@@ -20,8 +21,7 @@ if TYPE_CHECKING:  # avoid import-time cost / cycles
     from coderag.embeddings import EmbeddingProvider
     from coderag.indexer import Indexer
     from coderag.retrieval.search import HybridSearcher
-    from coderag.store.sqlite_store import SQLiteStore
-    from coderag.store.vector_index import FaissVectorIndex
+    from coderag.store.lance_store import LanceStore
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +32,9 @@ class CodeRAG:
     def __init__(self, config: Optional[Config] = None) -> None:
         self.config = config or Config.from_env()
         self._provider: Optional["EmbeddingProvider"] = None
-        self._store: Optional["SQLiteStore"] = None
-        self._vectors: Optional["FaissVectorIndex"] = None
+        self._store: Optional["LanceStore"] = None
         self._indexer: Optional["Indexer"] = None
         self._searcher: Optional["HybridSearcher"] = None
-        # Set when the store's embedding model/dim changed and the FAISS cache must
-        # be rebuilt from scratch (consumed when the vector index is first opened).
-        self._rebuild_required: bool = False
         # Serializes all indexing/deletion so concurrent writers (the CLI, the HTTP
         # surface, the MCP server's background index, and the live watcher) can't
         # interleave a file's delete-before-add sequence. Reads (search) are unaffected.
@@ -55,44 +51,23 @@ class CodeRAG:
         return self._provider
 
     @property
-    def store(self) -> "SQLiteStore":
+    def store(self) -> "LanceStore":
         if self._store is None:
-            from coderag.store.sqlite_store import SQLiteStore
+            from coderag.store.lance_store import LanceStore
 
             self.config.store_dir.mkdir(parents=True, exist_ok=True)
-            self._store = SQLiteStore(self.config.db_path)
-            # bootstrap() returns True when the embedding model/dim changed and the
-            # store was cleared — the vector cache must then be fully rebuilt.
-            self._rebuild_required = self._store.bootstrap(
-                self.provider.dim, self.provider.model_id
-            )
+            self._store = LanceStore(self.config.store_dir, self.provider.dim)
+            # Clears the store when the embedding model/dim changed; a re-index then
+            # repopulates the now-empty tables (there is no separate cache to rebuild).
+            self._store.bootstrap(self.provider.dim, self.provider.model_id)
         return self._store
-
-    @property
-    def vectors(self) -> "FaissVectorIndex":
-        if self._vectors is None:
-            from coderag.store.vector_index import FaissVectorIndex
-
-            # Access the store first so its bootstrap() runs and sets the rebuild flag.
-            store = self.store
-            self._vectors = FaissVectorIndex.open(self.config, self.provider.dim)
-            # FAISS is a rebuildable cache; reconcile with the source of truth on open.
-            # An explicit rebuild signal (model/dim changed) forces a clean rebuild
-            # rather than relying on a chunk-count mismatch as a proxy.
-            if self._rebuild_required:
-                self._vectors.rebuild_from_store(store)
-            else:
-                self._vectors.ensure_consistent(store)
-        return self._vectors
 
     @property
     def indexer(self) -> "Indexer":
         if self._indexer is None:
             from coderag.indexer import Indexer
 
-            self._indexer = Indexer(
-                self.config, self.provider, self.store, self.vectors
-            )
+            self._indexer = Indexer(self.config, self.provider, self.store)
         return self._indexer
 
     @property
@@ -105,7 +80,6 @@ class CodeRAG:
                 self.config,
                 self.provider,
                 self.store,
-                self.vectors,
                 reranker=get_reranker(self.config),
             )
         return self._searcher
@@ -141,6 +115,7 @@ class CodeRAG:
             self.config.watched_dir,
             pattern,
             ignore_globs=self.config.ignore_globs,
+            use_gitignore=self.config.use_gitignore,
             **kwargs,
         )
 
@@ -175,7 +150,7 @@ class CodeRAG:
         if root not in full.parents and full != root:
             raise ValueError(f"Path escapes the indexed root: {path}")
         rel = full.relative_to(root).as_posix()
-        if self.store.get_file(rel) is None:
+        if self.store.get_file_meta(rel) is None:
             raise FileNotFoundError(f"Not an indexed file: {path}")
         # Decode raw bytes exactly as the indexer does — no universal-newline
         # translation — so line numbers line up with the chunker (Path.read_text
@@ -198,19 +173,15 @@ class CodeRAG:
         except ValueError:
             return 0
         with self._index_lock:
-            removed = self.store.delete_file(rel)
-            if removed:
-                self.vectors.remove(removed)
-                self.vectors.save()
-        return len(removed)
+            return self.store.delete_file(rel)
 
     def warm(self) -> None:
-        """Eagerly load the provider, store, vectors, and embedding model.
+        """Eagerly load the provider, store, and embedding model.
 
         Done at server startup so the first query — and the demo UI's search-speed
         badge — reflect warm performance, not the one-off lazy model load.
         """
-        self.status()  # builds provider/store/vectors
+        self.status()  # builds provider/store
         self.provider.embed_query("warm up")  # loads the model + JITs the query path
 
     def status(self) -> dict:
@@ -227,7 +198,7 @@ class CodeRAG:
                 else self.config.chat_model
             ),
             "llm_base_url": self.config.openai_base_url or "",
-            "index_type": self.vectors.kind,
+            "index_type": self.store.index_kind,
             "rerank": self.config.rerank,
             "rerank_model": self.config.rerank_model if self.config.rerank else "",
             "adaptive_fusion": self.config.adaptive_fusion,
@@ -236,7 +207,7 @@ class CodeRAG:
             "watched_dir": str(self.config.watched_dir),
             "total_files": stats.total_files,
             "total_chunks": stats.total_chunks,
-            "vectors": self.vectors.ntotal,
+            "vectors": stats.total_chunks,
         }
 
     def close(self) -> None:

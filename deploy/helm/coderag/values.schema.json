@@ -86,8 +86,6 @@
       "properties": {
         "provider": { "type": "string", "enum": ["fastembed", "openai", "fake"] },
         "model": { "type": "string" },
-        "indexType": { "type": "string", "enum": ["auto", "flat", "ivf"] },
-        "ivfThreshold": { "type": "integer", "minimum": 0 },
         "topK": { "type": "integer", "minimum": 1 },
         "llmProvider": { "type": "string", "enum": ["openai", "anthropic"] },
         "chatModel": { "type": "string" },

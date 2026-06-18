@@ -68,7 +68,7 @@ workspace:
   # -- PVC name to mount when source=existingClaim.
   existingClaim: ""
 
-# --- Persistent index (SQLite source-of-truth + FAISS cache + downloaded model) ---
+# --- Persistent index (LanceDB store + downloaded model) ---
 # CodeRAG is a single-writer engine, so each writer (the server, or the UI when
 # enabled) gets its own ReadWriteOnce volume. Do not point two writers at one claim.
 persistence:
@@ -109,8 +109,6 @@ config:
   # fastembed (local, no key) | openai | fake
   provider: fastembed
   model: BAAI/bge-small-en-v1.5
-  indexType: auto
-  ivfThreshold: 50000
   topK: 8
   # LLM answer backend (only used by the optional `--answer` / UI answer feature).
   llmProvider: openai
