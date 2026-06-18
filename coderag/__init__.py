@@ -12,7 +12,15 @@ Public API::
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from coderag.config import Config
+
+if TYPE_CHECKING:
+    # Re-exported lazily at runtime via __getattr__ below (keeps ``import coderag``
+    # light — no faiss/fastembed pulled in at import). Declared here only so type
+    # checkers and static analysis see ``CodeRAG`` as a defined export of __all__.
+    from coderag.api import CodeRAG
 
 __version__ = "1.0.0"
 

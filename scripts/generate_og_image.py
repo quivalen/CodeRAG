@@ -66,7 +66,6 @@ def _radial_background() -> Image.Image:
 
 def main() -> None:
     img = _radial_background()
-    draw = ImageDraw.Draw(img)
 
     # Logo on the left, vertically centred, with a soft cyan glow plate behind it so
     # the dark logo reads against the dark background.

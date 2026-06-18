@@ -30,7 +30,8 @@ class Reranker(Protocol):
     """Scores how well each document answers the query (higher = more relevant)."""
 
     @property
-    def model_id(self) -> str: ...
+    def model_id(self) -> str:
+        """Identifier of the underlying rerank model (used in status/logging)."""
 
     def rerank(self, query: str, documents: Sequence[str]) -> List[float]:
         """Return one relevance score per document, aligned to input order."""

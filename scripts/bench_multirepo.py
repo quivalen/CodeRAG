@@ -74,7 +74,7 @@ def main() -> int:
 
     entries = json.loads(Path(args.manifest).read_text())
     ks = tuple(int(k) for k in args.ks.split(","))
-    per_repo: "OrderedDict[str, List[EvalResult]]" = OrderedDict()
+    per_repo: OrderedDict[str, List[EvalResult]] = OrderedDict()
 
     for entry in entries:
         name = entry["name"]

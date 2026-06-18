@@ -121,7 +121,7 @@ def compare_modes(
     ks: Sequence[int] = DEFAULT_KS,
     level: str = "file",
     modes: Sequence[Tuple[str, float, float]] = DEFAULT_MODES,
-    reranker: Optional["Reranker"] = None,
+    reranker: Optional[Reranker] = None,
     adaptive: bool = False,
     graph: bool = False,
 ) -> List[EvalResult]:
