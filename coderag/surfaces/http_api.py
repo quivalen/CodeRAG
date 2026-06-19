@@ -146,6 +146,11 @@ def run_server(cr: "CodeRAG", host: str = "127.0.0.1", port: int = 8000) -> None
             "can reach this port. Set CODERAG_API_KEY to require authentication.",
             host,
         )
-    # Warm the index/provider so the first request isn't slow.
-    cr.status()
+    # Warm the index/provider AND the embedding model (loads the model + JITs the query
+    # path) so the first request isn't slow — matches the UI. status() alone builds the
+    # store/provider but never embeds, leaving the first query to pay the cold model load.
+    try:
+        cr.warm()
+    except Exception:  # pragma: no cover - warm-up is best-effort
+        logger.exception("HTTP API warm-up failed (continuing).")
     uvicorn.run(create_app(cr), host=host, port=port)

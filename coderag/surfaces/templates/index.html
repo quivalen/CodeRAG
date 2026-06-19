@@ -66,8 +66,9 @@
       <h2>{{ hits | length }} result{{ '' if hits | length == 1 else 's' }}</h2>
       {% if demo and search_ms is defined %}
       <span class="speed-badge" data-search-ms="{{ '%.0f' | format(search_ms) }}"
-            title="Local hybrid retrieval time — separate from the optional AI answer">
+            title="Local hybrid retrieval time — separate from the optional AI answer.{% if embed_ms is defined %} Breakdown: model embedding {{ '%.0f' | format(embed_ms) }} ms + store (vector + BM25 + hydrate) {{ '%.0f' | format(store_ms) }} ms.{% endif %}">
         <span class="speed-ms">⚡ {{ '%.0f' | format(search_ms) }} ms</span>
+        {% if embed_ms is defined %}<span class="speed-split">embed {{ '%.0f' | format(embed_ms) }} · store {{ '%.0f' | format(store_ms) }} ms</span>{% endif %}
         {% if status %}<span class="speed-corpus">over {{ status.total_chunks }} chunks · {{ status.total_files }} files</span>{% endif %}
       </span>
       {% endif %}

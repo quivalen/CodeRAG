@@ -193,20 +193,22 @@ def _run_search(
     langs: List[str],
     kinds: List[str],
     path: Optional[str],
-) -> Tuple[List[SearchHit], float]:
+) -> Tuple[List[SearchHit], float, Dict[str, float]]:
     """Search, then post-filter. Fetches extra candidates when filters are active.
 
     ``search`` has no server-side filtering, so to keep filtered results useful we pull a
     larger candidate set and narrow it down to ``k`` here. Also returns the wall-clock
     retrieval time in milliseconds — timed around the ``.search()`` call only (not
-    filtering or highlighting) — so the demo UI can show how fast the index answers.
+    filtering or highlighting) — plus a per-phase ``timings`` breakdown (embed vs store),
+    so the demo UI can show how fast the index answers and where the time goes.
     """
     filtering = bool(langs or kinds or path)
     fetch = max(k, 50) if filtering else k
+    timings: Dict[str, float] = {}
     t0 = time.perf_counter()
-    hits = _searcher_for(cr, dense, lexical).search(query, fetch)
+    hits = _searcher_for(cr, dense, lexical).search(query, fetch, timings=timings)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    return _apply_filters(hits, langs, kinds, path)[:k], elapsed_ms
+    return _apply_filters(hits, langs, kinds, path)[:k], elapsed_ms, timings
 
 
 # --- app factory ---
@@ -382,7 +384,7 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
             }
         )
         if q and q.strip():
-            hits, search_ms = _run_search(
+            hits, search_ms, timings = _run_search(
                 cr,
                 q.strip(),
                 k,
@@ -394,6 +396,14 @@ def create_ui_app(cr: "CodeRAG") -> "FastAPI":
             )
             ctx["hits"] = _hit_views(hits)
             ctx["search_ms"] = search_ms
+            # Split the badge into embedding (model inference) vs store (vector + BM25 +
+            # hydrate) so a slow result is attributable — on a busy host the embedding
+            # usually dominates, not the LanceDB retrieval.
+            ctx["embed_ms"] = timings.get("embed_ms", 0.0)
+            ctx["store_ms"] = sum(
+                timings.get(key, 0.0)
+                for key in ("dense_ms", "lexical_ms", "hydrate_ms", "rerank_ms")
+            )
             ctx["answer_qs"] = urlencode({"q": q.strip(), "k": k})
         resp = templates.TemplateResponse(request, "index.html", ctx)
         if demo:

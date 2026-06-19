@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING, Dict, List, Optional
 
 from coderag.config import Config
@@ -32,7 +33,17 @@ class HybridSearcher:
         self.store = store
         self.reranker = reranker
 
-    def search(self, query: str, top_k: int) -> List[SearchHit]:
+    def search(
+        self,
+        query: str,
+        top_k: int,
+        *,
+        timings: Optional[Dict[str, float]] = None,
+    ) -> List[SearchHit]:
+        """Hybrid search. Pass a ``timings`` dict to receive a per-phase latency
+        breakdown (``embed_ms``/``dense_ms``/``lexical_ms``/``hydrate_ms``/``rerank_ms``)
+        in milliseconds — used by the demo UI to show where retrieval time actually goes.
+        """
         if not query or not query.strip():
             return []
 
@@ -42,16 +53,26 @@ class HybridSearcher:
             pool = max(self.config.rerank_candidates, top_k)
         fetch_k = max(self.config.fetch_k, pool)
 
-        # Dense retrieval (vector ANN over the store).
+        # Dense retrieval (vector ANN over the store). The query embedding is the model
+        # inference; on a busy/throttled host it can dwarf the store ops, so time it apart.
+        t0 = time.perf_counter()
         qvec = self.provider.embed_query(query)
+        if timings is not None:
+            timings["embed_ms"] = (time.perf_counter() - t0) * 1000.0
+        t0 = time.perf_counter()
         dense = self.store.vector_search(qvec, fetch_k)
+        if timings is not None:
+            timings["dense_ms"] = (time.perf_counter() - t0) * 1000.0
         similarity: Dict[int, float] = {
             cid: float(max(0.0, min(1.0, s))) for cid, s in dense
         }
         dense_ranked = [cid for cid, _ in dense]
 
         # Lexical retrieval (BM25 over the store).
+        t0 = time.perf_counter()
         lexical_ranked = [cid for cid, _ in self.store.lexical_search(query, fetch_k)]
+        if timings is not None:
+            timings["lexical_ms"] = (time.perf_counter() - t0) * 1000.0
 
         # Fuse, then trim to the candidate pool (top_k, or deeper when reranking).
         # Weights may adapt to the query type (dense-up for NL, BM25-up for identifiers).
@@ -79,7 +100,10 @@ class HybridSearcher:
             return []
 
         ids = [cid for cid, _ in fused]
+        t0 = time.perf_counter()
         rows = self.store.hydrate(ids)
+        if timings is not None:
+            timings["hydrate_ms"] = (time.perf_counter() - t0) * 1000.0
 
         hits: List[SearchHit] = []
         for cid, score in fused:
@@ -102,7 +126,10 @@ class HybridSearcher:
             )
 
         if self.reranker is not None:
+            t0 = time.perf_counter()
             hits = self._rerank(query, hits)
+            if timings is not None:
+                timings["rerank_ms"] = (time.perf_counter() - t0) * 1000.0
         return hits[:top_k]
 
     def _graph_neighbors(
