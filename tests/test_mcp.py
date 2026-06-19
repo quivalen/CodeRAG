@@ -196,9 +196,43 @@ def test_index_status_reports_totals_and_flag(tmp_path):
     assert r["total_files"] == 2
     assert r["total_chunks"] == cr.store.total_chunks()
     assert r["indexing"] == "ready"
+    # The structured progress object is always present.
+    assert "progress" in r and "state" in r["progress"]
 
     state.indexing = True
     assert _call(mcp, "index_status", {})["indexing"] == "in_progress"
+    cr.close()
+
+
+def test_index_status_reports_live_progress(tmp_path):
+    # While an index is mid-flight, index_status surfaces live counters so an agent can tell
+    # "scanning a big tree" apart from "stuck" — even before any rows are committed.
+    cr, mcp, state, _ = _make(tmp_path, DEMO)
+    state.indexing = True
+    state.progress.begin("scanning")
+    state.progress.saw_file(1200, 300)
+    state.progress.set_state("indexing")
+    state.progress.wrote_file("pkg/mod.py", 7)
+
+    p = _call(mcp, "index_status", {})["progress"]
+    assert p["state"] == "indexing"
+    assert p["files_discovered"] == 1200
+    assert p["files_to_index"] == 300
+    assert p["files_indexed"] == 1
+    assert p["chunks"] == 7
+    assert p["current_path"] == "pkg/mod.py"
+    assert p["elapsed"] is not None
+    cr.close()
+
+
+def test_tool_annotations_mark_read_only(tmp_path):
+    cr, mcp, _, _ = _make(tmp_path, DEMO)
+    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+    for name in ("search_code", "search_files", "get_file", "index_status"):
+        assert tools[name].annotations is not None
+        assert tools[name].annotations.readOnlyHint is True, name
+    # reindex mutates the index — it must NOT be advertised as read-only.
+    assert tools["reindex"].annotations.readOnlyHint is not True
     cr.close()
 
 
@@ -208,6 +242,8 @@ def test_reindex_picks_up_new_file_and_guards_concurrency(tmp_path):
     r = _call(mcp, "reindex", {})
     assert r["total_files"] == 3
     assert cr.store.total_chunks() == cr.store.total_chunks()
+    # The run drives the shared progress object and lands on "ready".
+    assert state.progress.snapshot()["state"] == "ready"
 
     state.indexing = True  # a run already in progress -> guarded
     assert "error" in _call(mcp, "reindex", {})

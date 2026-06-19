@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, List, Optional, Union
 
 from coderag._lines import split_lines
 from coderag.config import Config
-from coderag.types import IndexStats, SearchHit
+from coderag.types import IndexProgress, IndexStats, SearchHit
 
 if TYPE_CHECKING:  # avoid import-time cost / cycles
     from coderag.embeddings import EmbeddingProvider
@@ -39,6 +39,12 @@ class CodeRAG:
         # surface, the MCP server's background index, and the live watcher) can't
         # interleave a file's delete-before-add sequence. Reads (search) are unaffected.
         self._index_lock = threading.Lock()
+        # Guards the lazy construction of the collaborators below. The MCP server now serves
+        # the protocol before warm-up finishes, so a query can land while the background
+        # bootstrap is still building the store/provider — without this lock two threads could
+        # each construct a second (conflicting) LanceStore. Reentrant because the properties
+        # depend on each other (e.g. ``store`` reads ``provider`` while holding the lock).
+        self._build_lock = threading.RLock()
 
     # --- lazily constructed collaborators ---
 
@@ -47,7 +53,9 @@ class CodeRAG:
         if self._provider is None:
             from coderag.embeddings import get_provider
 
-            self._provider = get_provider(self.config)
+            with self._build_lock:
+                if self._provider is None:
+                    self._provider = get_provider(self.config)
         return self._provider
 
     @property
@@ -55,11 +63,14 @@ class CodeRAG:
         if self._store is None:
             from coderag.store.lance_store import LanceStore
 
-            self.config.store_dir.mkdir(parents=True, exist_ok=True)
-            self._store = LanceStore(self.config.store_dir, self.provider.dim)
-            # Clears the store when the embedding model/dim changed; a re-index then
-            # repopulates the now-empty tables (there is no separate cache to rebuild).
-            self._store.bootstrap(self.provider.dim, self.provider.model_id)
+            with self._build_lock:
+                if self._store is None:
+                    self.config.store_dir.mkdir(parents=True, exist_ok=True)
+                    store = LanceStore(self.config.store_dir, self.provider.dim)
+                    # Clears the store when the embedding model/dim changed; a re-index then
+                    # repopulates the now-empty tables (no separate cache to rebuild).
+                    store.bootstrap(self.provider.dim, self.provider.model_id)
+                    self._store = store
         return self._store
 
     @property
@@ -67,7 +78,9 @@ class CodeRAG:
         if self._indexer is None:
             from coderag.indexer import Indexer
 
-            self._indexer = Indexer(self.config, self.provider, self.store)
+            with self._build_lock:
+                if self._indexer is None:
+                    self._indexer = Indexer(self.config, self.provider, self.store)
         return self._indexer
 
     @property
@@ -76,27 +89,34 @@ class CodeRAG:
             from coderag.retrieval.rerank import get_reranker
             from coderag.retrieval.search import HybridSearcher
 
-            self._searcher = HybridSearcher(
-                self.config,
-                self.provider,
-                self.store,
-                reranker=get_reranker(self.config),
-            )
+            with self._build_lock:
+                if self._searcher is None:
+                    self._searcher = HybridSearcher(
+                        self.config,
+                        self.provider,
+                        self.store,
+                        reranker=get_reranker(self.config),
+                    )
         return self._searcher
 
     # --- public operations ---
 
     def index(
-        self, path: Optional[Union[str, Path]] = None, *, full: bool = False
+        self,
+        path: Optional[Union[str, Path]] = None,
+        *,
+        full: bool = False,
+        live: Optional[IndexProgress] = None,
     ) -> IndexStats:
         """Incrementally index ``path`` (defaults to the configured watched dir).
 
         Only files whose content hash changed are re-embedded. Pass ``full=True`` to
-        force a clean rebuild.
+        force a clean rebuild. Pass ``live`` (an :class:`IndexProgress`) to receive live,
+        pollable progress — the MCP server uses this so ``index_status`` reflects the run.
         """
         target = Path(path).expanduser() if path else self.config.watched_dir
         with self._index_lock:
-            return self.indexer.index(target, full=full)
+            return self.indexer.index(target, full=full, live=live)
 
     def search(self, query: str, top_k: Optional[int] = None) -> List[SearchHit]:
         """Hybrid (dense + lexical) search over the indexed codebase."""

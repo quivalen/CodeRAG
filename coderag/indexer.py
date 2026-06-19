@@ -23,12 +23,18 @@ from coderag.chunking import chunk_file
 from coderag.chunking.languages import detect_language
 from coderag.config import Config
 from coderag.embeddings import EmbeddingProvider
-from coderag.types import Chunk, IndexStats
+from coderag.types import Chunk, IndexProgress, IndexStats
 
 if TYPE_CHECKING:
     from coderag.store.lance_store import LanceStore
 
 logger = logging.getLogger(__name__)
+
+# During a long initial index, commit buffered rows at least this often so dense search can
+# return partial results before the steady-state 8192-chunk flush boundary. Only applied when
+# a live progress object is supplied (the MCP background index), so the CLI/watcher keep their
+# single-flush-at-end batching.
+_PARTIAL_FLUSH_SECS = 5.0
 
 
 class _ProgressReporter:
@@ -98,11 +104,21 @@ class Indexer:
         *,
         full: bool = False,
         progress: bool = False,
+        live: Optional[IndexProgress] = None,
     ) -> IndexStats:
+        """Index ``target`` incrementally.
+
+        ``progress`` enables the human-facing stderr narration; ``live`` is an optional
+        machine-readable :class:`IndexProgress` the caller can poll concurrently (used by the
+        MCP server's background index so ``index_status`` reflects live state). Both default
+        off, so existing callers (CLI/watcher/tests) are unaffected.
+        """
         root = self.config.watched_dir.resolve()
         target = (target or self.config.watched_dir).resolve()
         prune = target == root  # only a full-root pass removes vanished files
         rep = _ProgressReporter(progress)
+        if live is not None:
+            live.begin("scanning")
 
         stats = IndexStats()
         if full:
@@ -121,6 +137,8 @@ class Indexer:
                 stats.files_skipped += 1
             else:
                 work.append(item)
+            if live is not None:
+                live.saw_file(len(walked), len(work))
             rep.update(
                 f"Scanning {target} — {len(walked)} file(s) seen, "
                 f"{len(work)} to index, {stats.files_skipped} unchanged/skipped…"
@@ -139,10 +157,20 @@ class Indexer:
         # 2. (Re)index changed files. Chunking + embedding (the CPU/network cost) may run
         #    in parallel across files (config.index_workers); the store writes stay on this
         #    single thread to preserve the delete-before-add invariant and single writer.
-        for added, removed in self._embed_and_write(work, reporter=rep):
+        if live is not None and work:
+            live.set_state("indexing")
+        last_flush = time.monotonic()
+        for item, added, removed in self._embed_and_write(work, reporter=rep):
             stats.chunks_added += added
             stats.chunks_removed += removed
             stats.files_indexed += 1
+            if live is not None:
+                live.wrote_file(item.rel, added)
+                # Commit periodically so dense search picks up partials during a long initial
+                # index, instead of waiting for the 8192-chunk boundary or the final persist.
+                if time.monotonic() - last_flush > _PARTIAL_FLUSH_SECS:
+                    self.store.flush()
+                    last_flush = time.monotonic()
 
         # 3. Prune files that disappeared from disk (full-root passes only).
         if prune:
@@ -157,6 +185,8 @@ class Indexer:
         #    never triggers a whole-index rebuild.
         changed = stats.files_indexed > 0 or stats.files_removed > 0
         if prune and changed:
+            if live is not None:
+                live.set_state("optimizing")
             self.store.optimize()
         else:
             self.store.flush()
@@ -168,6 +198,8 @@ class Indexer:
             f"✓ Indexed {stats.files_indexed} file(s) — "
             f"{stats.total_files} total / {stats.total_chunks} chunks."
         )
+        if live is not None:
+            live.finish("ready")
         return stats
 
     # --- internals ---
@@ -220,13 +252,17 @@ class Indexer:
 
     def _embed_and_write(
         self, work: List[_Work], *, reporter: _ProgressReporter
-    ) -> Iterator[Tuple[int, int]]:
+    ) -> Iterator[Tuple[_Work, int, int]]:
         """Chunk+embed each file (optionally across worker threads) and apply the writes.
 
         Embedding is the expensive, parallelizable step and touches no shared mutable
         state, so it runs in a thread pool when ``index_workers > 1``. The store writes are
         drained here on the single calling thread, so the no-duplicate (delete-before-add)
         invariant and the single-writer store are preserved.
+
+        Yields ``(item, chunks_added, chunks_removed)`` per file — the ``_Work`` item is
+        surfaced so the caller can report the current path (the worker pool completes out of
+        order, so positional zipping back to ``work`` is not possible).
         """
         if not work:
             return
@@ -239,14 +275,17 @@ class Indexer:
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futures = {pool.submit(self._prepare, item): item for item in work}
                 for fut in as_completed(futures):
+                    item = futures[fut]
                     chunks, vectors = fut.result()
-                    yield self._write(futures[fut], chunks, vectors)
+                    added, removed = self._write(item, chunks, vectors)
+                    yield item, added, removed
                     done += 1
                     reporter.update(f"Embedding {done}/{total} file(s)…")
         else:
             for item in work:
                 chunks, vectors = self._prepare(item)
-                yield self._write(item, chunks, vectors)
+                added, removed = self._write(item, chunks, vectors)
+                yield item, added, removed
                 done += 1
                 reporter.update(f"Embedding {done}/{total} file(s)…")
 

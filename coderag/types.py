@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
+
+try:  # Literal lives in typing on 3.8+, but keep the import defensive.
+    from typing import Literal
+
+    IndexState = Literal[
+        "idle", "scanning", "indexing", "optimizing", "ready", "failed"
+    ]
+except ImportError:  # pragma: no cover - very old runtimes
+    IndexState = str  # type: ignore[misc]
 
 
 @dataclass(slots=True)
@@ -79,3 +90,86 @@ class IndexStats:
             "total_files": self.total_files,
             "total_chunks": self.total_chunks,
         }
+
+
+class IndexProgress:
+    """Thread-safe live snapshot of an in-flight index run.
+
+    Unlike :class:`IndexStats` (a plain value object returned once a run finishes), this is a
+    *mutable, shared* object: the indexer thread updates it as it works while a different
+    thread — the MCP ``index_status`` tool — polls it. That is what makes a long index
+    legible: ``total_files``/``total_chunks`` read from the store stay 0 until rows are
+    committed, but ``files_discovered`` / ``files_indexed`` here tick up live, so an agent can
+    tell the difference between "hung" and "scanning a big tree".
+
+    A single lock guards every field so ``snapshot()`` returns a consistent set rather than a
+    torn mix of old and new values. Writer helpers are only called from the index thread;
+    ``snapshot()`` is safe to call from any thread.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.state: IndexState = "idle"
+        self.files_discovered = 0  # candidates walked so far (phase 1)
+        self.files_to_index = 0  # changed files queued for embedding
+        self.files_indexed = 0  # files embedded + written so far (phase 2)
+        self.chunks_added = 0  # chunks written so far
+        self.current_path: Optional[str] = None
+        self.started_at: Optional[float] = None  # time.time() epoch
+        self.finished_at: Optional[float] = None
+        self.last_error: Optional[str] = None
+
+    # --- writer-side helpers (called only from the index thread) ---
+
+    def begin(self, state: IndexState = "scanning") -> None:
+        with self._lock:
+            self.state = state
+            self.started_at = time.time()
+            self.finished_at = None
+            self.last_error = None
+            self.files_discovered = self.files_to_index = 0
+            self.files_indexed = self.chunks_added = 0
+            self.current_path = None
+
+    def set_state(self, state: IndexState) -> None:
+        with self._lock:
+            self.state = state
+
+    def saw_file(self, n_discovered: int, n_to_index: int) -> None:
+        with self._lock:
+            self.files_discovered = n_discovered
+            self.files_to_index = n_to_index
+
+    def wrote_file(self, path: str, chunks_added: int) -> None:
+        with self._lock:
+            self.files_indexed += 1
+            self.chunks_added += chunks_added
+            self.current_path = path
+
+    def finish(self, state: IndexState, error: Optional[str] = None) -> None:
+        with self._lock:
+            self.state = state
+            self.finished_at = time.time()
+            self.last_error = error
+            self.current_path = None
+
+    # --- reader-side ---
+
+    def snapshot(self) -> Dict[str, Any]:
+        """A consistent, JSON-friendly view of the current progress."""
+        with self._lock:
+            elapsed = None
+            if self.started_at is not None:
+                end = self.finished_at or time.time()
+                elapsed = round(end - self.started_at, 2)
+            return {
+                "state": self.state,
+                "files_discovered": self.files_discovered,
+                "files_to_index": self.files_to_index,
+                "files_indexed": self.files_indexed,
+                "chunks": self.chunks_added,
+                "current_path": self.current_path,
+                "started_at": self.started_at,
+                "elapsed": elapsed,
+                "last_error": self.last_error,
+            }

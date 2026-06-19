@@ -23,6 +23,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, List, Literal, Optional
 
+from coderag.types import IndexProgress
+
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
@@ -51,7 +53,9 @@ _INSTRUCTIONS = (
     "by identifier ('where is retry/backoff handled?'). Returns ranked path:line results.\n"
     "- search_files: exact regex/glob search (ripgrep-backed). Use it to find a LITERAL "
     "string or pattern, or to locate files by name (target='files', e.g. '*_test.py').\n"
-    "Then use get_file to read a precise range. Call index_status to check freshness."
+    "Then use get_file to read a precise range. Call index_status to check freshness — its "
+    "'progress' object reports live indexing state (scanning/indexing/ready); semantic hits "
+    "appear within seconds even while the initial index is still building."
 )
 
 # After this many identical consecutive search calls, the next one is blocked — a guard
@@ -64,6 +68,9 @@ class _State:
 
     def __init__(self) -> None:
         self.indexing = False  # True while the initial/manual index runs
+        # Live, pollable progress for the in-flight index (surfaced by index_status). Kept
+        # alongside the bool so the legacy "indexing" flag on search results is unchanged.
+        self.progress = IndexProgress()
         self.stop = threading.Event()  # set on shutdown to stop the watcher thread
         self._last_key: Optional[str] = None  # last search (tool, args) signature
         self._repeat = 0  # how many times in a row it has been issued
@@ -147,12 +154,17 @@ def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
     Pure construction (no indexing, no transport), so tests can drive the tools in-memory.
     """
     from mcp.server.fastmcp import FastMCP
+    from mcp.types import ToolAnnotations
+
+    # Read-only tools (search/read/status) carry readOnlyHint so MCP clients (Claude Code,
+    # Hermes, Codex) can treat them as safe; reindex mutates the index, so it does not.
+    _READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
     state = state or _State()
     snippet_lines = cr.config.mcp_snippet_lines
     mcp = FastMCP("coderag", instructions=_INSTRUCTIONS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY)
     def search_code(
         query: str,
         top_k: int = 8,
@@ -213,7 +225,7 @@ def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
             out["hint"] = f"More results available. Use offset={want} to see more."
         return out
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY)
     def search_files(
         pattern: str,
         target: str = "content",
@@ -268,7 +280,7 @@ def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
         result["indexing"] = _status_word(state)
         return result
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY)
     def get_file(
         path: str,
         start_line: Optional[int] = None,
@@ -310,35 +322,51 @@ def build_mcp(cr: "CodeRAG", *, state: Optional[_State] = None) -> "FastMCP":
             "content": content,
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY)
     def index_status() -> dict:
-        """Report index coverage, freshness, and the active retrieval configuration.
+        """Report index coverage, freshness, live progress, and the retrieval configuration.
 
-        Includes total_files / total_chunks, the embedding model, whether the reranker is
-        enabled, and ``"indexing": "ready" | "in_progress"`` so you can tell whether the
-        initial background index has finished. If results look thin, the index may still be
-        warming up — check here.
+        ``total_files`` / ``total_chunks`` count rows already committed to the store. During a
+        large initial index these stay low for a while (rows commit in batches), so read the
+        ``progress`` object for live state instead of assuming the server is stuck:
+
+        - ``progress.state``: ``idle | scanning | indexing | optimizing | ready | failed``
+        - ``progress.files_discovered`` / ``files_to_index`` / ``files_indexed`` / ``chunks``
+        - ``progress.current_path``, ``progress.elapsed``, ``progress.last_error``
+
+        While ``state`` is ``scanning``/``indexing``, semantic (``search_code``) hits begin to
+        appear within seconds as partial results commit; exact keyword/BM25 hits and the final
+        ``total_*`` counts settle once ``state`` reaches ``ready``. The legacy
+        ``"indexing": "ready" | "in_progress"`` flag is kept for compatibility.
         """
         status = cr.status()
         status["indexing"] = _status_word(state)
+        status["progress"] = state.progress.snapshot()
         return status
 
-    @mcp.tool()
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
     def reindex(path: Optional[str] = None, full: bool = False) -> dict:
         """Re-index the workspace now (incremental by default).
 
         Rarely needed — the watcher keeps the index live automatically — but useful right
         after a large checkout or branch switch. Pass ``full=true`` for a clean rebuild.
         Returns the index stats, or ``{"error": ...}`` if an index run is already going.
+        Watch ``index_status`` for live progress while this runs.
         """
         if state.indexing:
             return {"error": "An index operation is already in progress"}
         state.indexing = True
+        state.progress.begin("scanning")
         try:
-            stats = cr.index(path, full=full)
+            stats = cr.index(path, full=full, live=state.progress)
+        except Exception as exc:
+            state.progress.finish("failed", str(exc))
+            raise
+        else:
+            state.progress.finish("ready")
+            return stats.as_dict()
         finally:
             state.indexing = False
-        return stats.as_dict()
 
     return mcp
 
@@ -369,39 +397,51 @@ def run_mcp(
     do_watch = cr.config.mcp_watch if watch is None else watch
 
     state = _State()
-    mcp = build_mcp(cr, state=state)
+    mcp = build_mcp(cr, state=state)  # synchronous + cheap — tools are registered now
 
     _notify(f"starting — workspace: {cr.config.watched_dir}")
-    _notify("loading the embedding model (first run downloads it; may take a minute)…")
-    _warm_up(cr)
 
-    if auto_index:
-        # Index on a background thread so stdio is responsive immediately; search_code
-        # works against whatever is already indexed while this runs.
+    def _bootstrap() -> None:
+        """Warm the model and build the initial index — entirely off the serving thread.
+
+        Warm-up downloads/loads the embedding model on first run (can take a minute), so doing
+        it here (rather than before ``mcp.run()``) is what lets the server answer ``initialize``
+        / ``tools/list`` immediately — the tools are already registered. Clients (Hermes,
+        Claude Code, Codex) therefore see the toolset right away instead of timing out behind
+        the model download.
+        """
+        _notify(
+            "loading the embedding model (first run downloads it; may take a minute)…"
+        )
+        _warm_up(cr)
+        if not auto_index:
+            return
+        # search_code works against whatever is already indexed while this runs.
         state.indexing = True
-
-        def _initial_index() -> None:
+        state.progress.begin("scanning")
+        _notify(
+            "building the initial index in the background — search works now and "
+            "returns more as it finishes (call index_status to check progress)"
+        )
+        started = time.monotonic()
+        try:
+            stats = cr.index(live=state.progress)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.exception("Initial MCP index failed.")
+            state.progress.finish("failed", str(exc))
+            _notify("initial index FAILED — results may be incomplete (see logs)")
+        else:
+            state.progress.finish("ready")
             _notify(
-                "building the initial index in the background — search works now and "
-                "returns more as it finishes (call index_status to check progress)"
+                f"initial index ready: {stats.total_files} files / "
+                f"{stats.total_chunks} chunks in {time.monotonic() - started:.0f}s"
             )
-            started = time.monotonic()
-            try:
-                stats = cr.index()
-            except Exception:  # pragma: no cover - defensive
-                logger.exception("Initial MCP index failed.")
-                _notify("initial index FAILED — results may be incomplete (see logs)")
-            else:
-                _notify(
-                    f"initial index ready: {stats.total_files} files / "
-                    f"{stats.total_chunks} chunks in {time.monotonic() - started:.0f}s"
-                )
-            finally:
-                state.indexing = False
+        finally:
+            state.indexing = False
 
-        threading.Thread(
-            target=_initial_index, name="coderag-mcp-index", daemon=True
-        ).start()
+    threading.Thread(
+        target=_bootstrap, name="coderag-mcp-bootstrap", daemon=True
+    ).start()
 
     if do_watch:
         threading.Thread(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from coderag.api import CodeRAG
+from coderag.types import IndexProgress
 from tests.conftest import write
 
 
@@ -152,6 +153,46 @@ def test_index_progress_is_silent_when_off(config, capsys):
     cr.indexer.index(progress=False)
     err = capsys.readouterr().err
     assert "Scanning" not in err and "✓ Indexed" not in err
+
+
+def test_index_reports_live_progress(config):
+    # A live IndexProgress is updated as the run proceeds and ends at "ready" — this is what
+    # makes the MCP index_status legible instead of showing 0 while the tree is scanned.
+    cr = _cr(config)
+    write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")
+    write(config.watched_dir / "b.py", "def beta():\n    return 2\n")
+    prog = IndexProgress()
+    assert prog.snapshot()["state"] == "idle"
+
+    cr.indexer.index(live=prog)
+    snap = prog.snapshot()
+    assert snap["state"] == "ready"
+    assert snap["files_indexed"] == 2
+    assert snap["files_discovered"] == 2
+    assert snap["chunks"] >= 2
+    assert snap["started_at"] is not None
+    assert snap["elapsed"] is not None
+    assert snap["last_error"] is None
+
+
+def test_index_progress_records_failure(config, monkeypatch):
+    # If a run raises after begin(), the caller marks the progress "failed" with the error.
+    cr = _cr(config)
+    write(config.watched_dir / "a.py", "def alpha():\n    return 1\n")
+    prog = IndexProgress()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("embedding exploded")
+
+    monkeypatch.setattr(cr.indexer, "_embed_and_write", boom)
+    prog.begin("scanning")
+    try:
+        cr.indexer.index(live=prog)
+    except RuntimeError as exc:
+        prog.finish("failed", str(exc))
+    snap = prog.snapshot()
+    assert snap["state"] == "failed"
+    assert "embedding exploded" in (snap["last_error"] or "")
 
 
 def test_index_survives_reopen(config, tmp_path):
