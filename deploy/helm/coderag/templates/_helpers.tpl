@@ -99,6 +99,19 @@ Service name / in-cluster base URL for the HTTP API (used by the index jobs).
 {{- end -}}
 
 {{/*
+Name of the PVC holding the SERVER's index — the chart-managed claim, or the
+existingClaim the operator supplied. Used by the server pod and by the UI when
+ui.useServerIndex shares that same volume.
+*/}}
+{{- define "coderag.serverDataClaimName" -}}
+{{- if .Values.persistence.existingClaim -}}
+{{- .Values.persistence.existingClaim -}}
+{{- else -}}
+{{- printf "%s-server-data" (include "coderag.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 envFrom block shared by the server and UI containers: non-secret config plus the
 optional API-key Secret.
 */}}
@@ -242,6 +255,8 @@ Pod volumes for a writer (server/ui). Call with (dict "ctx" . "component" "serve
   persistentVolumeClaim:
     {{- if and (eq $component "server") $ctx.Values.persistence.existingClaim }}
     claimName: {{ $ctx.Values.persistence.existingClaim }}
+    {{- else if and (eq $component "ui") $ctx.Values.ui.useServerIndex }}
+    claimName: {{ include "coderag.serverDataClaimName" $ctx }}
     {{- else if and (eq $component "ui") $ctx.Values.ui.persistence.existingClaim }}
     claimName: {{ $ctx.Values.ui.persistence.existingClaim }}
     {{- else }}

@@ -46,9 +46,17 @@ processes writing one index would corrupt it. The chart is built around that fac
 - **Hardened by default**: non-root (uid 10001), read-only root filesystem, dropped
   capabilities, `RuntimeDefault` seccomp, and the service-account token is not mounted.
 
-The **server** is the primary, recommended surface. The **UI** is optional and, because it
-bundles the engine and writes its own index, runs as an *independent* instance with its
-own volume when enabled (build its index with the in-app **Reindex** button).
+The **server** is the primary, recommended surface. The **UI** is optional and runs in one
+of two topologies:
+
+- **Shared (recommended for a read-only/demo UI):** `ui.useServerIndex=true` mounts the
+  server's index volume **read-only**, so the UI serves exactly what the index/reindex
+  Jobs built — no separate volume, always in sync, and it can never corrupt the writer's
+  store. Reindexing stays a server-side Job.
+- **Independent (default):** the UI gets its **own** data volume and bundles the engine.
+  Nothing populates that volume automatically (the index Jobs drive the *server's* volume),
+  so you build it with the in-app **Reindex** button — which is **disabled in demo mode**,
+  so a demo UI left on the default shows an empty index (0 files / 0 chunks).
 
 ---
 
@@ -142,7 +150,9 @@ Full list with comments: [`values.yaml`](helm/coderag/values.yaml). The most-use
 | `server.service.type` | `ClusterIP` | `ClusterIP` · `NodePort` · `LoadBalancer`. |
 | `index.initJob.enabled` | `true` | Build the index automatically on install/upgrade. |
 | `index.cronjob.enabled` | `false` | Recurring reindex (`index.cronjob.schedule`). |
-| `ui.enabled` | `false` | Also deploy the web UI (independent instance). |
+| `ui.enabled` | `false` | Also deploy the web UI. |
+| `ui.useServerIndex` | `false` | UI serves the **server's** index (read-only) instead of its own empty volume. |
+| `ui.coLocateWithServer` | `false` | Pin the UI onto the server's node — required with `useServerIndex` on RWO storage. |
 | `ingress.enabled` | `false` | Expose via an Ingress (**add TLS + auth** — the API has none). |
 | `resources` (`server.*`, `ui.*`) | see values | CPU/memory requests & limits. |
 
@@ -406,13 +416,27 @@ ingress:
 
 ### Also run the web UI
 
+**Recommended — UI serves the server's index (read-only):**
+
 ```bash
---set ui.enabled=true
+--set ui.enabled=true \
+--set ui.useServerIndex=true
+# On ReadWriteOnce storage (the default), also pin the UI onto the server's node:
+--set ui.coLocateWithServer=true
+# Omit coLocateWithServer if persistence uses a ReadWriteMany storageClass.
 ```
 
-The UI gets its own data volume and clones the same repo. Open it via port-forward
-(`svc/coderag-ui:8501`) or add an Ingress path with `service: ui`, then click **Reindex**
-in the sidebar to build its index.
+The UI mounts the server's index volume read-only, so it shows whatever the
+init/reindex Jobs built — nothing to reindex from the UI, and it stays in sync with the
+server. This is the right choice for a public/demo UI, where the in-app Reindex button is
+disabled. Open it via port-forward (`svc/coderag-ui:8501`) or an Ingress path with
+`service: ui`.
+
+> **Independent UI (default, `ui.useServerIndex=false`):** the UI gets its **own** data
+> volume and clones the same repo, but **nothing populates that volume** — you must click
+> **Reindex** in the sidebar to build it (impossible in demo mode). If your UI shows
+> 0 files / 0 chunks, this is almost always why: the index Jobs filled the *server's*
+> volume, not the UI's. Switch to `ui.useServerIndex=true`.
 
 ### Pin to an immutable image (reproducible / air-gapped)
 
@@ -489,6 +513,12 @@ helm template coderag deploy/helm/coderag -f deploy/helm/coderag/ci/full-values.
   `/data`, and `/home/coderag`. If a backend insists on another path, mount it via
   `extraVolumes`/`extraVolumeMounts`, or relax the hardening:
   `--set securityContext.readOnlyRootFilesystem=false`.
+- **UI shows 0 files / 0 chunks / 0 vectors** — the UI is on its own (empty) data volume
+  while the index Jobs populated the *server's* volume. They are different PVCs
+  (`…-ui-data` vs `…-server-data`). Set `ui.useServerIndex=true` so the UI serves the
+  server's index read-only (add `ui.coLocateWithServer=true` on `ReadWriteOnce` storage).
+  The independent UI only fills its own volume via the in-app **Reindex** button, which is
+  disabled in demo mode.
 
 ## Limitations
 
@@ -496,5 +526,6 @@ helm template coderag deploy/helm/coderag -f deploy/helm/coderag/ci/full-values.
   put a cache/load balancer in front of the read endpoints; the index itself stays
   single-writer.
 - **`ReadWriteOnce`** ties the index to one node at a time; that's expected for the embedded store.
-- The **UI**, when enabled, maintains a *separate* index from the server. For a single
-  shared index, run the server and point browsers/tools at its REST API.
+- The **UI**, when enabled, defaults to a *separate* index from the server. For a single
+  shared index, set `ui.useServerIndex=true` (the UI reads the server's volume read-only),
+  or run the server alone and point browsers/tools at its REST API.

@@ -171,13 +171,37 @@ server:
   # -- Extra env vars (list of {name,value|valueFrom}) for the server container.
   extraEnv: []
 
-# --- Web UI (optional; runs as an INDEPENDENT instance with its own index) ---
-# The UI bundles the engine and writes its own index, so when enabled it gets a
-# separate data volume and workspace. Build its index with the in-app "Reindex"
-# button. For a shared, server-maintained index, prefer the server + an ingress.
+# --- Web UI (optional) ---
+# The UI image bundles the engine and reads a LanceDB store at CODERAG_STORE_DIR.
+# Two topologies:
+#
+#   useServerIndex: false (default) — INDEPENDENT instance with its OWN data volume
+#     (…-ui-data). Nothing populates it automatically: the index/reindex Jobs drive the
+#     SERVER's volume, not this one. Build it with the in-app "Reindex" button — which is
+#     DISABLED in demo mode, so a demo UI left on the default will show 0 files/0 chunks.
+#
+#   useServerIndex: true (RECOMMENDED for a read-only / demo UI) — the UI mounts the
+#     SERVER's index volume READ-ONLY and serves whatever the index Job built. No second
+#     writer, no separate PVC, always in sync with the server. See `useServerIndex` below.
 ui:
   enabled: false
   containerPort: 8501
+  # -- Share the SERVER's index instead of keeping a separate (empty) UI volume. When
+  # true the UI mounts the server's data PVC READ-ONLY at persistence.mountPath, so it
+  # shows the index built by the init/reindex Jobs and can never corrupt the writer's
+  # store. No …-ui-data PVC is created. Requirements & caveats:
+  #   * The server (persistence) must be enabled — that's the volume being shared.
+  #   * Access mode: the server PVC is ReadWriteOnce by default, so the UI and server
+  #     pods must land on the SAME node. Either set `coLocateWithServer: true` below, or
+  #     give persistence a ReadWriteMany storageClass (NFS/CephFS/EFS/Longhorn-RWX/…).
+  #   * The UI's model cache is redirected to a writable in-pod volume automatically
+  #     (the shared index mount is read-only), so query embedding still works.
+  #   * Reindex stays a SERVER action (Job/CronJob); the in-app button is irrelevant here.
+  useServerIndex: false
+  # -- Pin the UI pod onto the same node as the server pod via podAffinity. REQUIRED with
+  # useServerIndex on ReadWriteOnce storage (a single RWO volume attaches to one node).
+  # Harmless (but unnecessary) on ReadWriteMany. Ignored when useServerIndex is false.
+  coLocateWithServer: false
   # -- Deployment update strategy. Defaults to Recreate: the UI is a single writer on
   # a ReadWriteOnce volume, so the old pod must release the claim before the new one
   # binds it. The cost is a brief gap with no Ready pod on every image change — visible

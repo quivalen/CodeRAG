@@ -1,4 +1,12 @@
 {{- if .Values.ui.enabled -}}
+{{- if .Values.ui.useServerIndex }}
+{{- if not .Values.server.enabled }}
+{{- fail "ui.useServerIndex=true requires server.enabled=true (the UI shares the server's index volume)." }}
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+{{- fail "ui.useServerIndex=true requires persistence.enabled=true (there is a server PVC to share; an emptyDir cannot be shared across pods)." }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -60,6 +68,13 @@ spec:
               value: {{ .Values.ui.containerPort | quote }}
             - name: HOME
               value: /home/coderag
+            {{- if .Values.ui.useServerIndex }}
+            # The shared server index is mounted read-only, so the embedding model can't
+            # be cached onto it. Point the cache at the writable `home` volume instead
+            # (overrides CODERAG_CACHE_DIR from the ConfigMap) so query embedding works.
+            - name: CODERAG_CACHE_DIR
+              value: /home/coderag/.model-cache
+            {{- end }}
             {{- with .Values.ui.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -90,6 +105,11 @@ spec:
           volumeMounts:
             - name: data
               mountPath: {{ .Values.persistence.mountPath }}
+              {{- if .Values.ui.useServerIndex }}
+              # Shared server index: read-only so the UI can never corrupt the single
+              # writer's LanceDB store (reindex stays a server-side Job).
+              readOnly: true
+              {{- end }}
             - name: workspace
               mountPath: {{ .Values.workspace.mountPath }}
               readOnly: {{ .Values.workspace.readOnly }}
@@ -109,9 +129,26 @@ spec:
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if and .Values.ui.useServerIndex .Values.ui.coLocateWithServer }}
+      # ReadWriteOnce volume shared with the server attaches to a single node, so pin the
+      # UI pod onto the node already running the server pod. (Set coLocateWithServer=false
+      # if persistence uses a ReadWriteMany class — then any node can mount the volume.)
+      affinity:
+        {{- with .Values.affinity }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "coderag.selectorLabels" . | nindent 18 }}
+                  app.kubernetes.io/component: server
+              topologyKey: kubernetes.io/hostname
+      {{- else }}
       {{- with .Values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- end }}
       {{- with .Values.tolerations }}
       tolerations:

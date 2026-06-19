@@ -12,6 +12,10 @@ workspace:
 
 ui:
   enabled: true
+  # Exercise the shared-index topology: UI mounts the server's volume read-only (no
+  # …-ui-data PVC), with node co-location for the ReadWriteOnce volume.
+  useServerIndex: true
+  coLocateWithServer: true
 
 secrets:
   create: true
