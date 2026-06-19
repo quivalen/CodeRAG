@@ -227,7 +227,6 @@ class CodeRAG:
             "watched_dir": str(self.config.watched_dir),
             "total_files": stats.total_files,
             "total_chunks": stats.total_chunks,
-            "vectors": stats.total_chunks,
         }
 
     def close(self) -> None:
