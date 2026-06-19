@@ -42,6 +42,11 @@ _FLUSH_ROWS = 8192
 # LanceDB needs enough rows to train a vector ANN index; below this, brute-force is exact
 # and fast, so we skip indexing (also keeps tiny test corpora on the exact path).
 _ANN_MIN_ROWS = 256
+# Incremental writes append to an *unindexed tail* that every vector query brute-forces.
+# Once that tail grows past this many rows, query latency starts to degrade noticeably
+# (a few thousand rows already costs tens of ms), so an incremental pass rebuilds the ANN
+# index instead of letting the tail grow unbounded. See ``maybe_reindex``.
+_ANN_REINDEX_TAIL = 4096
 _HYDRATE_COLS = [
     "id",
     "path",
@@ -81,6 +86,7 @@ class LanceStore:
         self._symbol_index_gen = -1
         if _CHUNKS in self._db.table_names():
             self._next_id = self._max_id() + 1
+        self._refresh_ann_state()
 
     # --- schema ---
 
@@ -309,23 +315,115 @@ class LanceStore:
                 tbl.cleanup_old_versions()
             except Exception:  # pragma: no cover - compaction is best-effort
                 logger.exception("LanceDB optimize failed (continuing).")
-            try:
-                tbl.create_fts_index("text", replace=True)
-            except Exception:  # pragma: no cover
-                logger.exception("LanceDB FTS index build failed (continuing).")
+            self._build_search_indexes(tbl)
+
+    def maybe_reindex(self) -> bool:
+        """Keep the ANN/FTS indexes fresh on an incremental pass, without a full optimize.
+
+        Incremental writes append rows to an *unindexed tail* that every vector query
+        brute-forces; left unbounded that tail is what turns sub-50ms retrieval into
+        hundreds of ms. This rebuilds the search indexes only when the tail has grown past
+        ``_ANN_REINDEX_TAIL`` (or no ANN index exists yet at scale) — otherwise it is a
+        cheap no-op (just a flush). Returns True iff it rebuilt. Skips the compaction that
+        ``optimize`` does, so it stays light enough for a watcher to call after each edit.
+        """
+        with self._lock:
+            self._flush()
+            if _CHUNKS not in self._db.table_names():
+                return False
+            tbl = self._db.open_table(_CHUNKS)
             n = tbl.count_rows()
-            if n >= _ANN_MIN_ROWS:
-                try:
-                    nlist = max(1, min(int(4 * math.sqrt(n)), n // 39))
-                    tbl.create_index(
-                        metric="cosine",
-                        vector_column_name="vector",
-                        num_partitions=nlist,
-                        replace=True,
-                    )
-                    self._ann_built = True
-                except Exception:  # pragma: no cover - falls back to brute-force search
-                    logger.exception("LanceDB vector index build failed (brute-force).")
+            if n < _ANN_MIN_ROWS:
+                self._ann_built = False
+                return False
+            state = self._vector_index_stats(tbl)
+            # No index yet => the whole table is the (brute-forced) tail.
+            unindexed = state[1] if state is not None else n
+            if state is not None and unindexed <= _ANN_REINDEX_TAIL:
+                self._ann_built = True
+                return False
+            self._build_search_indexes(tbl)
+            return True
+
+    def _build_search_indexes(self, tbl: Any) -> None:
+        """(Re)build the FTS, scalar (id/path), and vector ANN indexes for ``tbl``.
+
+        Each build is independent and best-effort: a failure is logged loudly and leaves
+        that lookup on LanceDB's brute-force/scan fallback rather than aborting the others.
+        ``_ann_built`` tracks the *real* state so a silent fallback is observable via
+        ``index_kind`` instead of masquerading as an ANN index.
+        """
+        try:
+            tbl.create_fts_index("text", replace=True)
+        except Exception:  # pragma: no cover
+            logger.exception("LanceDB FTS index build failed (lexical scan fallback).")
+        # Scalar indexes make hydrate's ``id IN (...)`` and path deletes index lookups
+        # instead of full-table scans (which grow with the corpus).
+        for col in ("id", "path"):
+            try:
+                tbl.create_scalar_index(col, replace=True)
+            except Exception:  # pragma: no cover
+                logger.exception(
+                    "LanceDB scalar index on %s failed (scan fallback).", col
+                )
+        n = tbl.count_rows()
+        if n < _ANN_MIN_ROWS:
+            # Brute-force is exact and fast at this scale; no ANN index to maintain.
+            self._ann_built = False
+            return
+        try:
+            nlist = max(1, min(int(4 * math.sqrt(n)), n // 39))
+            tbl.create_index(
+                metric="cosine",
+                vector_column_name="vector",
+                num_partitions=nlist,
+                replace=True,
+            )
+            self._ann_built = True
+        except Exception:  # pragma: no cover - falls back to brute-force search
+            logger.exception(
+                "LanceDB vector index build failed (brute-force fallback)."
+            )
+            self._ann_built = False
+
+    def _vector_index_stats(self, tbl: Any) -> Optional[Tuple[int, int]]:
+        """``(indexed_rows, unindexed_rows)`` for the vector ANN index, or None if absent.
+
+        The unindexed count is the brute-forced tail; it drives the reindex decision.
+        Robust to lancedb version differences in the index/stats object shape.
+        """
+        try:
+            indices = tbl.list_indices()
+        except Exception:  # pragma: no cover - older/newer API shape
+            return None
+        name: Optional[str] = None
+        for idx in indices:
+            cols = (
+                getattr(idx, "columns", None)
+                or getattr(idx, "column_names", None)
+                or []
+            )
+            if "vector" in cols:
+                name = getattr(idx, "name", None) or getattr(idx, "index_name", None)
+                break
+        if name is None:
+            return None
+        try:
+            stats = tbl.index_stats(name)
+        except Exception:  # pragma: no cover
+            return None
+        indexed = int(getattr(stats, "num_indexed_rows", 0) or 0)
+        unindexed = int(getattr(stats, "num_unindexed_rows", 0) or 0)
+        return indexed, unindexed
+
+    def _refresh_ann_state(self) -> None:
+        """Set ``_ann_built`` from what is actually on disk (called on open)."""
+        if _CHUNKS not in self._db.table_names():
+            self._ann_built = False
+            return
+        self._ann_built = (
+            self._vector_index_stats(self._db.open_table(_CHUNKS)) is not None
+        )
 
     @property
     def index_kind(self) -> str:

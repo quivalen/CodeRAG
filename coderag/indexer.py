@@ -180,14 +180,18 @@ class Indexer:
                 stats.chunks_removed += removed
 
         # 4. Persist. A full pass that changed something rebuilds the FTS/vector indexes
-        #    and compacts; an incremental/single-file pass just flushes (new rows are
-        #    searchable via LanceDB's flat scan of the unindexed tail) so a watcher edit
-        #    never triggers a whole-index rebuild.
+        #    and compacts. An incremental/single-file pass skips the compaction but still
+        #    asks the store to refresh the ANN/FTS indexes when the unindexed tail has
+        #    grown enough to drag query latency down (``maybe_reindex`` is a cheap no-op
+        #    otherwise) — so a watcher edit never triggers a full rebuild, but the tail of
+        #    brute-forced rows also can't grow unbounded and silently degrade retrieval.
         changed = stats.files_indexed > 0 or stats.files_removed > 0
         if prune and changed:
             if live is not None:
                 live.set_state("optimizing")
             self.store.optimize()
+        elif changed:
+            self.store.maybe_reindex()
         else:
             self.store.flush()
 
