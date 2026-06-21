@@ -113,6 +113,18 @@ def _env_path(key: str, default: Path) -> Path:
     return Path(raw).expanduser()
 
 
+def _env_path_opt(key: str) -> Path | None:
+    """Like :func:`_env_path` but returns ``None`` when the var is unset/blank.
+
+    Used for ``store_dir`` so an absent ``CODERAG_STORE_DIR`` leaves it unset and lets it be
+    derived from ``watched_dir`` (see :meth:`Config.__post_init__`) rather than the cwd.
+    """
+    raw = os.getenv(key)
+    if raw is None or not raw.strip():
+        return None
+    return Path(raw).expanduser()
+
+
 def _env_tuple(key: str, default: Tuple[str, ...]) -> Tuple[str, ...]:
     """Parse a comma-separated env var into a tuple of trimmed, non-empty values."""
     raw = os.getenv(key)
@@ -139,7 +151,14 @@ class Config:
 
     # --- Locations ---
     watched_dir: Path = field(default_factory=Path.cwd)
-    store_dir: Path = field(default_factory=lambda: Path.cwd() / ".coderag")
+    # Defaults to ``<watched_dir>/.coderag`` (resolved in ``__post_init__``), so the index
+    # lives next to the code it indexes. It deliberately does NOT default to the *current
+    # working directory*: a cwd-relative store silently pointed at a different (often empty)
+    # ``.coderag`` whenever a command ran from a directory other than the one indexed — e.g.
+    # ``coderag index --watched-dir /home/me`` would write to ``/home/me/.coderag`` only if
+    # you happened to be standing in ``/home/me``, and ``coderag status`` from elsewhere then
+    # found nothing. Set it explicitly with ``--store-dir`` / ``CODERAG_STORE_DIR`` to override.
+    store_dir: Path = None  # type: ignore[assignment]  # filled in by __post_init__
 
     # --- What to index ---
     languages: Tuple[str, ...] = DEFAULT_LANGUAGES
@@ -254,8 +273,31 @@ class Config:
     demo_max_answers: int = 5  # LLM answers allowed per browser session
     demo_cooldown_seconds: int = 20  # minimum seconds between answers in a session
 
+    def __post_init__(self) -> None:
+        # Derive the store location from the watched dir when it wasn't set explicitly, so the
+        # index is found regardless of the current working directory. Runs on every
+        # construction — including the ``replace()`` inside ``with_overrides`` — so overriding
+        # ``watched_dir`` without a ``store_dir`` re-derives the store from the new watched dir.
+        if self.store_dir is None:
+            # Frozen dataclass: assign through object.__setattr__.
+            object.__setattr__(self, "store_dir", self.watched_dir / ".coderag")
+
     def with_overrides(self, **kwargs: object) -> "Config":
-        """Return a copy with the given fields replaced (config stays immutable)."""
+        """Return a copy with the given fields replaced (config stays immutable).
+
+        Overriding ``watched_dir`` alone also moves the store: ``replace`` re-runs
+        ``__post_init__``, but only when ``store_dir`` is left unset here. To keep an
+        auto-derived store from following a new watched dir, pass ``store_dir`` explicitly.
+        """
+        # If watched_dir is being moved but store_dir isn't given *and* the current store_dir
+        # was auto-derived from the old watched_dir, clear it so __post_init__ re-derives it
+        # against the new watched_dir.
+        if (
+            "watched_dir" in kwargs
+            and "store_dir" not in kwargs
+            and self.store_dir == self.watched_dir / ".coderag"
+        ):
+            kwargs = {**kwargs, "store_dir": None}
         return replace(self, **kwargs)  # type: ignore[arg-type]
 
     @classmethod
@@ -272,7 +314,8 @@ class Config:
                 "CODERAG_CACHE_DIR", Path.home() / ".cache" / "coderag"
             ),
             watched_dir=_env_path("CODERAG_WATCHED_DIR", Path.cwd()),
-            store_dir=_env_path("CODERAG_STORE_DIR", Path.cwd() / ".coderag"),
+            # None => derived from watched_dir in __post_init__ (never the cwd).
+            store_dir=_env_path_opt("CODERAG_STORE_DIR"),  # type: ignore[arg-type]
             top_k=_env_int("CODERAG_TOP_K", cls.top_k),
             fetch_k=_env_int("CODERAG_FETCH_K", cls.fetch_k),
             rrf_k=_env_int("CODERAG_RRF_K", cls.rrf_k),

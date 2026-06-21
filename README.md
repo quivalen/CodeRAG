@@ -123,7 +123,8 @@ coderag search "where are duplicate vectors removed on file change" --watched-di
    """Incremental indexing orchestration. ...the critical correctness property…"""
 ```
 
-By default the index lives in `./.coderag/`. Set `CODERAG_WATCHED_DIR` / `CODERAG_STORE_DIR`
+By default the index lives in `<watched-dir>/.coderag/` (next to the code it indexes, so it's
+found no matter where you run `coderag` from). Set `CODERAG_WATCHED_DIR` / `CODERAG_STORE_DIR`
 (or copy `example.env` to `.env`) to avoid repeating flags.
 
 ## 🧑‍💻 The surfaces
@@ -384,7 +385,7 @@ table is in [`docs/configuration.md`](docs/configuration.md).
 | `CODERAG_PROVIDER` | `fastembed` | Embedding backend: `fastembed` (local) · `openai` (OpenAI API **or** any OpenAI-compatible/local server) · `fake` |
 | `CODERAG_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model (`coderag eval --list-models`) |
 | `CODERAG_WATCHED_DIR` | cwd | Codebase to index |
-| `CODERAG_STORE_DIR` | `./.coderag` | Where the LanceDB store lives |
+| `CODERAG_STORE_DIR` | `<watched-dir>/.coderag` | Where the LanceDB store lives (derived from the watched dir, not the cwd) |
 | `CODERAG_TOP_K` | `8` | Results returned |
 | `OPENAI_BASE_URL` | – | Point at a self-hosted / local OpenAI-compatible server (Ollama, vLLM, LM Studio, LocalAI) — enables local embeddings **and** local answers |
 | `OPENAI_API_KEY` | – | OpenAI **cloud** embeddings / answers (optional for a local server) |

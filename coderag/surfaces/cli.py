@@ -368,7 +368,8 @@ def _env_port(key: str, default: int) -> int:
 def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--watched-dir", help="Codebase root to index/search.")
     p.add_argument(
-        "--store-dir", help="Where the index/database live (default ./.coderag)."
+        "--store-dir",
+        help="Where the index/database live (default <watched-dir>/.coderag).",
     )
     p.add_argument(
         "--provider",

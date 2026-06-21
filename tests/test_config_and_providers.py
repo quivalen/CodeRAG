@@ -14,6 +14,53 @@ def test_config_defaults_and_derived_paths(tmp_path):
     assert cfg.store_dir == tmp_path / ".coderag"
 
 
+def test_store_dir_derives_from_watched_dir_not_cwd(tmp_path, monkeypatch):
+    """The store lives under the *watched* dir, not the shell's cwd.
+
+    Regression: a cwd-relative default silently pointed `status`/`search` at a different
+    (empty) ``.coderag`` whenever a command ran from a directory other than the indexed one.
+    """
+    watched = tmp_path / "project"
+    watched.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)  # stand somewhere other than the watched dir
+
+    cfg = Config(watched_dir=watched)
+    assert cfg.store_dir == watched / ".coderag"
+
+    # Same result via from_env, and regardless of where the process is launched from.
+    cfg_env = Config.from_env(watched_dir=watched)
+    assert cfg_env.store_dir == watched / ".coderag"
+
+
+def test_explicit_store_dir_overrides_derivation(tmp_path):
+    watched = tmp_path / "project"
+    explicit = tmp_path / "custom-store"
+    cfg = Config(watched_dir=watched, store_dir=explicit)
+    assert cfg.store_dir == explicit  # explicit wins; not <watched>/.coderag
+
+
+def test_store_dir_from_env_var(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODERAG_STORE_DIR", str(tmp_path / "env-store"))
+    cfg = Config.from_env(watched_dir=tmp_path / "project")
+    assert cfg.store_dir == tmp_path / "env-store"
+
+
+def test_overriding_watched_dir_moves_derived_store(tmp_path):
+    """Re-pointing watched_dir on an auto-derived config moves the store with it."""
+    cfg = Config(watched_dir=tmp_path / "a")
+    assert cfg.store_dir == tmp_path / "a" / ".coderag"
+    moved = cfg.with_overrides(watched_dir=tmp_path / "b")
+    assert moved.store_dir == tmp_path / "b" / ".coderag"
+    # But an explicit store_dir is sticky across a watched_dir move.
+    pinned = Config(watched_dir=tmp_path / "a", store_dir=tmp_path / "store")
+    assert (
+        pinned.with_overrides(watched_dir=tmp_path / "b").store_dir
+        == tmp_path / "store"
+    )
+
+
 def test_config_is_immutable_and_copies():
     cfg = Config()
     updated = cfg.with_overrides(top_k=42)

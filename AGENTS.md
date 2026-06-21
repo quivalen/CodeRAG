@@ -46,4 +46,4 @@
 
 ## Security & Configuration Tips
 - Never commit secrets. The default local provider needs no key; OpenAI is opt-in.
-- The index/database live in `CODERAG_STORE_DIR` (default `./.coderag/`, gitignored).
+- The index/database live in `CODERAG_STORE_DIR` (default `<watched-dir>/.coderag/`, derived from the watched dir rather than the cwd, gitignored).

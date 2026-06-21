@@ -158,7 +158,7 @@ optional.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CODERAG_WATCHED_DIR` | cwd | Codebase to index/search. |
-| `CODERAG_STORE_DIR` | `./.coderag` | Where the LanceDB store lives. |
+| `CODERAG_STORE_DIR` | `<watched-dir>/.coderag` | Where the LanceDB store lives. Derived from the watched dir (not the cwd) so the index is found no matter where you run `coderag` from. |
 | `CODERAG_INDEX_ALL_TEXT` | `false` | Index any UTF-8 text file (docs/config/extensionless), not just code. Binary files are always skipped. |
 
 ### Retrieval & quality
