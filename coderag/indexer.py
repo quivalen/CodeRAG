@@ -14,7 +14,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -84,6 +84,11 @@ class _Work:
     existed: bool  # whether the file already had rows (→ replace, delete-before-add)
 
 
+@dataclass(slots=True)
+class _Removal:
+    rel: str
+
+
 class Indexer:
     def __init__(
         self,
@@ -135,6 +140,10 @@ class Indexer:
             item = self._maybe_work(abs_path, rel, language, metas)
             if item is None:
                 stats.files_skipped += 1
+            elif isinstance(item, _Removal):
+                removed = self.store.delete_file(item.rel)
+                stats.files_removed += 1
+                stats.chunks_removed += removed
             else:
                 work.append(item)
             if live is not None:
@@ -214,7 +223,7 @@ class Indexer:
         rel: str,
         language: str,
         metas: Dict[str, Dict[str, Any]],
-    ) -> Optional[_Work]:
+    ) -> Optional[Union[_Work, _Removal]]:
         existing = metas.get(rel)
         try:
             st = abs_path.stat()
@@ -237,9 +246,9 @@ class Indexer:
             logger.warning("Cannot read %s: %s", abs_path, exc)
             return None
         if len(data) > self.config.max_file_bytes or not data.strip():
-            return None
+            return _Removal(rel) if existing is not None else None
         if b"\x00" in data[:8192]:
-            return None  # binary file (NUL byte in the head) — never index as text
+            return _Removal(rel) if existing is not None else None
         content_hash = hashlib.sha256(data).hexdigest()
         if existing is not None and existing.get("content_hash") == content_hash:
             return None  # content unchanged (e.g. touched) -> no embedding cost

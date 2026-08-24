@@ -68,6 +68,20 @@ def test_deleted_file_is_pruned(config):
     assert cr.store.total_chunks() < chunks_with_b  # b's chunks are gone
 
 
+def test_empty_file_removes_existing_chunks(config):
+    cr = _cr(config
+    path = config.watched_dir / "a.py"
+    write(path, "def alpha():\n    return 1\n")
+    cr.index()
+    assert "a.py" in cr.store.all_file_paths()
+
+    write(path, "")
+    stats = cr.index()
+
+    assert stats.files_removed == 1
+    assert "a.py" not in cr.store.all_file_paths()
+
+
 def test_ignored_dirs_are_skipped(config):
     cr = _cr(config)
     write(config.watched_dir / "src" / "a.py", "def alpha():\n    return 1\n")
