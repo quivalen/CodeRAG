@@ -1,0 +1,59 @@
+# Exercises every optional template path for CI rendering: UI, ingress, the reindex
+# CronJob, git-sync sidecar, API-key Secret, and an existing-claim workspace variant
+# is covered separately. Not meant as a recommended production configuration.
+workspace:
+  source: git
+  git:
+    repository: https://github.com/Neverdecel/CodeRAG.git
+    ref: master
+    sync:
+      enabled: true
+      periodSeconds: 120
+
+ui:
+  enabled: true
+  # Exercise the shared-index topology: UI mounts the server's volume read-only (no
+  # …-ui-data PVC), with node co-location for the ReadWriteOnce volume.
+  useServerIndex: true
+  coLocateWithServer: true
+
+secrets:
+  create: true
+  openaiApiKey: "sk-test-not-a-real-key"
+  anthropicApiKey: "sk-ant-test-not-a-real-key"
+
+config:
+  provider: openai
+  openaiBaseUrl: "http://ollama.ai-system.svc:11434/v1"
+  extraEnv:
+    CODERAG_WORKERS: "8"
+
+index:
+  initJob:
+    enabled: true
+    full: true
+  cronjob:
+    enabled: true
+    schedule: "*/15 * * * *"
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  hosts:
+    - host: coderag.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: server
+    - host: coderag-ui.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: ui
+  tls:
+    - secretName: coderag-tls
+      hosts:
+        - coderag.example.com
+        - coderag-ui.example.com

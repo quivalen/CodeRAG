@@ -1,0 +1,157 @@
+{{- if .Values.ui.enabled -}}
+{{- if .Values.ui.useServerIndex }}
+{{- if not .Values.server.enabled }}
+{{- fail "ui.useServerIndex=true requires server.enabled=true (the UI shares the server's index volume)." }}
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+{{- fail "ui.useServerIndex=true requires persistence.enabled=true (there is a server PVC to share; an emptyDir cannot be shared across pods)." }}
+{{- end }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "coderag.fullname" . }}-ui
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ui
+spec:
+  # The UI bundles the engine and writes its own index — single writer, one replica.
+  replicas: 1
+  strategy:
+    {{- toYaml .Values.ui.strategy | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "coderag.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ui
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.ui.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "coderag.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: ui
+    spec:
+      serviceAccountName: {{ include "coderag.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if or (eq .Values.workspace.source "git") .Values.extraInitContainers }}
+      initContainers:
+        {{- if eq .Values.workspace.source "git" }}
+        {{- include "coderag.gitContainer" (dict "ctx" . "name" "git-clone" "mode" "clone") | nindent 8 }}
+        {{- end }}
+        {{- with .Values.extraInitContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: ui
+          image: {{ include "coderag.uiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.ui.containerPort }}
+              protocol: TCP
+          env:
+            - name: CODERAG_UI_HOST
+              value: "0.0.0.0"
+            - name: CODERAG_UI_PORT
+              value: {{ .Values.ui.containerPort | quote }}
+            - name: HOME
+              value: /home/coderag
+            {{- if .Values.ui.useServerIndex }}
+            # The shared server index is mounted read-only, so the embedding model can't
+            # be cached onto it. Point the cache at the writable `home` volume instead
+            # (overrides CODERAG_CACHE_DIR from the ConfigMap) so query embedding works.
+            - name: CODERAG_CACHE_DIR
+              value: /home/coderag/.model-cache
+            {{- end }}
+            {{- with .Values.ui.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          envFrom:
+            {{- include "coderag.envFrom" . | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: {{ .Values.ui.startupProbe.periodSeconds }}
+            failureThreshold: {{ .Values.ui.startupProbe.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.ui.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: {{ .Values.persistence.mountPath }}
+              {{- if .Values.ui.useServerIndex }}
+              # Shared server index: read-only so the UI can never corrupt the single
+              # writer's LanceDB store (reindex stays a server-side Job).
+              readOnly: true
+              {{- end }}
+            - name: workspace
+              mountPath: {{ .Values.workspace.mountPath }}
+              readOnly: {{ .Values.workspace.readOnly }}
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/coderag
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- if and (eq .Values.workspace.source "git") .Values.workspace.git.sync.enabled }}
+        {{- include "coderag.gitContainer" (dict "ctx" . "name" "git-sync" "mode" "sync") | nindent 8 }}
+        {{- end }}
+      volumes:
+        {{- include "coderag.volumes" (dict "ctx" . "component" "ui") | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and .Values.ui.useServerIndex .Values.ui.coLocateWithServer }}
+      # ReadWriteOnce volume shared with the server attaches to a single node, so pin the
+      # UI pod onto the node already running the server pod. (Set coLocateWithServer=false
+      # if persistence uses a ReadWriteMany class — then any node can mount the volume.)
+      affinity:
+        {{- with .Values.affinity }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "coderag.selectorLabels" . | nindent 18 }}
+                  app.kubernetes.io/component: server
+              topologyKey: kubernetes.io/hostname
+      {{- else }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

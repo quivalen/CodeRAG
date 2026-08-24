@@ -1,0 +1,24 @@
+{"query": "where are duplicate or stale vectors removed when a file changes", "relevant_files": ["coderag/indexer.py"], "source": "curated"}
+{"query": "how is the FAISS index rebuilt from the SQLite source of truth", "relevant_files": ["coderag/store/lance_store.py"], "source": "curated"}
+{"query": "where is reciprocal rank fusion implemented", "relevant_files": ["coderag/retrieval/fusion.py"], "source": "curated"}
+{"query": "how are dense and lexical search results combined into one ranking", "relevant_files": ["coderag/retrieval/search.py"], "source": "curated"}
+{"query": "how does the debounced filesystem watcher trigger reindexing", "relevant_files": ["coderag/watch.py"], "source": "curated"}
+{"query": "where is symbol-aware chunking for Python using the ast module", "relevant_files": ["coderag/chunking/python_ast.py"], "source": "curated"}
+{"query": "how are functions and classes chunked for Go and Rust via tree-sitter", "relevant_files": ["coderag/chunking/treesitter.py"], "source": "curated"}
+{"query": "where is BM25 keyword search over SQLite FTS5 implemented", "relevant_files": ["coderag/store/lance_store.py"], "source": "curated"}
+{"query": "how does the HTTP API require an API key for authentication", "relevant_files": ["coderag/surfaces/http_api.py"], "source": "curated"}
+{"query": "how is an LLM answer streamed over the retrieved code chunks", "relevant_files": ["coderag/llm.py"], "source": "curated"}
+{"query": "where is the OpenAI-compatible embedding provider implemented", "relevant_files": ["coderag/embeddings/openai_provider.py"], "source": "curated"}
+{"query": "how does configuration load from environment variables and a dotenv file", "relevant_files": ["coderag/config.py"], "source": "curated"}
+{"query": "where is the command line search subcommand defined", "relevant_files": ["coderag/surfaces/cli.py"], "source": "curated"}
+{"query": "how does the vector index switch from flat to IVF as the corpus grows", "relevant_files": ["coderag/store/lance_store.py"], "source": "curated"}
+{"query": "where is content hashing used to skip unchanged files on reindex", "relevant_files": ["coderag/indexer.py"], "source": "curated"}
+{"query": "how are file contents served safely for only indexed files", "relevant_files": ["coderag/api.py"], "source": "curated"}
+{"query": "where does the web UI render results with syntax highlighting", "relevant_files": ["coderag/surfaces/webui.py"], "source": "curated"}
+{"query": "how is an oversized function split into smaller line windows", "relevant_files": ["coderag/chunking/base.py"], "source": "curated"}
+{"query": "where is the database table schema for chunks and files defined", "relevant_files": ["coderag/store/lance_store.py"], "source": "curated"}
+{"query": "how does a model or embedding dimension change get detected and trigger a rebuild", "relevant_files": ["coderag/store/lance_store.py", "coderag/api.py"], "source": "curated"}
+{"query": "where is the deterministic offline fake embedding provider for tests", "relevant_files": ["coderag/embeddings/fake_provider.py"], "source": "curated"}
+{"query": "how are file extensions mapped to programming languages for chunking", "relevant_files": ["coderag/chunking/languages.py"], "source": "curated"}
+{"query": "where is text split into lines without collapsing carriage returns", "relevant_files": ["coderag/_lines.py"], "source": "curated"}
+{"query": "how is the incremental indexing done with parallel workers", "relevant_files": ["coderag/indexer.py"], "source": "curated"}

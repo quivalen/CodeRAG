@@ -1,0 +1,19 @@
+# gitleaks configuration for CodeRAG.
+#
+# Keeps the full default ruleset and only adds a narrow allowlist for fake,
+# secret-shaped strings used in test fixtures (e.g. the redaction test feeds a
+# dummy `token = "..."` line to confirm it gets masked). These are not real
+# credentials; without this, gitleaks' generic-api-key rule fails CI on test data.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake secret-shaped strings in test fixtures (not real secrets)"
+# Match if the finding is in this test file OR is the known dummy literal.
+paths = [
+    '''tests/test_fs_search\.py''',
+]
+regexes = [
+    '''abcdef123456''',
+]

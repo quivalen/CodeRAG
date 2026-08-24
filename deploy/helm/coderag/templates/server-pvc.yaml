@@ -1,0 +1,17 @@
+{{- if and .Values.server.enabled .Values.persistence.enabled (not .Values.persistence.existingClaim) -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "coderag.fullname" . }}-server-data
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  annotations:
+    # Keep the index when the release is uninstalled; delete the PVC manually to reclaim.
+    helm.sh/resource-policy: keep
+    {{- with .Values.persistence.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- include "coderag.pvcSpec" (dict "p" .Values.persistence) | nindent 2 }}
+{{- end }}

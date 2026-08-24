@@ -1,0 +1,84 @@
+{{- if and .Values.server.enabled .Values.index.initJob.enabled -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # Revision-suffixed so each `helm upgrade` runs a fresh index without colliding
+  # with the previous (immutable) Job.
+  name: {{ include "coderag.fullname" . }}-index-{{ .Release.Revision }}
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: index
+spec:
+  backoffLimit: {{ .Values.index.initJob.backoffLimit }}
+  ttlSecondsAfterFinished: {{ .Values.index.initJob.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "coderag.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: index
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "coderag.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: index
+          image: {{ .Values.index.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: HOME
+              value: /tmp
+            - name: CODERAG_URL
+              value: {{ include "coderag.serverUrl" . | quote }}
+            - name: FULL
+              value: {{ .Values.index.initJob.full | quote }}
+            - name: MAX_TRIES
+              value: "120"
+            # Present only when API auth is configured; sent as a Bearer token so the
+            # POST /index call succeeds against an authenticated server. Optional secret
+            # ref keeps the Job working when no key is set (unauthenticated default).
+            - name: CODERAG_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "coderag.secretName" . }}
+                  key: CODERAG_API_KEY
+                  optional: true
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              AUTH=""
+              if [ -n "${CODERAG_API_KEY:-}" ]; then
+                AUTH="Authorization: Bearer ${CODERAG_API_KEY}"
+              fi
+              echo "Waiting for CodeRAG API at $CODERAG_URL ..."
+              i=0
+              until curl -fsS ${AUTH:+-H "$AUTH"} "$CODERAG_URL/status" >/dev/null 2>&1; do
+                i=$((i+1))
+                if [ "$i" -ge "$MAX_TRIES" ]; then
+                  echo "ERROR: server not ready after $((MAX_TRIES * 5))s"; exit 1
+                fi
+                sleep 5
+              done
+              echo "Server ready. Triggering index (full=$FULL) ..."
+              curl -fsS -X POST ${AUTH:+-H "$AUTH"} "$CODERAG_URL/index" \
+                -H 'content-type: application/json' \
+                -d "{\"full\": $FULL}"
+              echo
+              echo "Index request complete."
+          resources:
+            {{- toYaml .Values.index.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

@@ -1,0 +1,25 @@
+version: 2
+updates:
+  # Keep GitHub Actions pinned versions fresh; one grouped PR per week.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Keep the Dockerfile base image and the uv pin fresh.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Keep Python dependencies (pyproject.toml / uv.lock) patched; one grouped PR per week.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]

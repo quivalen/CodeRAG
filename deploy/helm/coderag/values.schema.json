@@ -1,0 +1,263 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CodeRAG Helm chart values",
+  "description": "Conservative validation of the values actually consumed by the chart. Object levels keep additionalProperties:true so valid extra/escape-hatch keys do not break installs.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+
+    "image": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "uiSuffix": { "type": "string" },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] },
+        "pullSecrets": { "type": "array" }
+      }
+    },
+
+    "workspace": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": ["emptyDir", "git", "existingClaim"]
+        },
+        "mountPath": { "type": "string", "minLength": 1 },
+        "readOnly": { "type": "boolean" },
+        "existingClaim": { "type": "string" },
+        "git": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "repository": {
+              "type": "string",
+              "description": "Empty string allowed (required only when source=git). Otherwise must be an https://, git://, or git@ (scp-like) URL.",
+              "pattern": "^$|^(https://|git://|git@)"
+            },
+            "ref": { "type": "string" },
+            "depth": { "type": "integer", "minimum": 0 },
+            "image": { "type": "string", "minLength": 1 },
+            "sync": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "periodSeconds": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "persistence": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mountPath": { "type": "string", "minLength": 1 },
+        "size": { "type": "string", "minLength": 1 },
+        "storageClass": { "type": "string" },
+        "accessModes": { "type": "array", "items": { "type": "string" } },
+        "volumeName": { "type": "string" },
+        "selector": { "type": "object" },
+        "annotations": { "type": "object" },
+        "existingClaim": { "type": "string" }
+      }
+    },
+
+    "modelCache": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "dir": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "config": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "provider": { "type": "string", "enum": ["fastembed", "openai", "fake"] },
+        "model": { "type": "string" },
+        "topK": { "type": "integer", "minimum": 1 },
+        "llmProvider": { "type": "string", "enum": ["openai", "anthropic"] },
+        "chatModel": { "type": "string" },
+        "anthropicModel": { "type": "string" },
+        "openaiBaseUrl": { "type": "string" },
+        "extraEnv": { "type": "object" }
+      }
+    },
+
+    "secrets": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "create": { "type": "boolean" },
+        "existingSecret": { "type": "string" },
+        "openaiApiKey": { "type": "string" },
+        "anthropicApiKey": { "type": "string" },
+        "apiKey": { "type": "string" }
+      }
+    },
+
+    "server": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "containerPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "service": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "annotations": { "type": "object" }
+          }
+        },
+        "resources": { "type": "object" },
+        "startupProbe": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "periodSeconds": { "type": "integer", "minimum": 1 },
+            "failureThreshold": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "podAnnotations": { "type": "object" },
+        "extraEnv": { "type": "array" }
+      }
+    },
+
+    "ui": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "containerPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "service": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "annotations": { "type": "object" }
+          }
+        },
+        "persistence": { "type": "object" },
+        "resources": { "type": "object" },
+        "startupProbe": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "periodSeconds": { "type": "integer", "minimum": 1 },
+            "failureThreshold": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "podAnnotations": { "type": "object" },
+        "extraEnv": { "type": "array" }
+      }
+    },
+
+    "index": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "image": { "type": "string", "minLength": 1 },
+        "resources": { "type": "object" },
+        "initJob": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "full": { "type": "boolean" },
+            "backoffLimit": { "type": "integer", "minimum": 0 },
+            "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "cronjob": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "schedule": {
+              "type": "string",
+              "description": "Standard 5-field cron expression (minute hour day-of-month month day-of-week).",
+              "pattern": "^\\s*(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s*$"
+            },
+            "full": { "type": "boolean" },
+            "backoffLimit": { "type": "integer", "minimum": 0 },
+            "concurrencyPolicy": { "type": "string", "enum": ["Allow", "Forbid", "Replace"] }
+          }
+        }
+      }
+    },
+
+    "ingress": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "annotations": { "type": "object" },
+        "hosts": { "type": "array" },
+        "tls": { "type": "array" }
+      }
+    },
+
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" }
+      }
+    },
+
+    "automountServiceAccountToken": { "type": "boolean" },
+
+    "podSecurityContext": { "type": "object" },
+    "securityContext": { "type": "object" },
+
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "egress": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
+        "ingressController": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "namespaceSelector": { "type": "object" },
+            "podSelector": { "type": "object" }
+          }
+        },
+        "extraIngress": { "type": "array" },
+        "extraEgress": { "type": "array" }
+      }
+    },
+
+    "extraVolumes": { "type": "array" },
+    "extraVolumeMounts": { "type": "array" },
+    "extraInitContainers": { "type": "array" },
+
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" }
+  }
+}

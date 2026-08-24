@@ -1,0 +1,17 @@
+# CI scenario A — standalone on self-managed STATIC storage.
+# No git repository is set, so this also proves the chart renders with zero required
+# config (emptyDir workspace default). Exercises the static-binding storage paths:
+# storageClass "-", volumeName, selector, and PVC annotations.
+persistence:
+  storageClass: "-" # disable dynamic provisioning, bind a pre-created PV
+  volumeName: coderag-data-pv
+  annotations:
+    backup.velero.io/backup-volumes: data
+
+ui:
+  enabled: true
+  persistence:
+    storageClass: nfs-client
+    selector:
+      matchLabels:
+        app: coderag-ui

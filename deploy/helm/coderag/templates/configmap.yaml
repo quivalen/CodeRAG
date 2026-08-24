@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "coderag.fullname" . }}-config
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+data:
+  CODERAG_PROVIDER: {{ .Values.config.provider | quote }}
+  CODERAG_MODEL: {{ .Values.config.model | quote }}
+  CODERAG_TOP_K: {{ .Values.config.topK | quote }}
+  CODERAG_LLM_PROVIDER: {{ .Values.config.llmProvider | quote }}
+  CODERAG_CHAT_MODEL: {{ .Values.config.chatModel | quote }}
+  CODERAG_ANTHROPIC_MODEL: {{ .Values.config.anthropicModel | quote }}
+  CODERAG_WATCHED_DIR: {{ .Values.workspace.mountPath | quote }}
+  CODERAG_STORE_DIR: {{ .Values.persistence.mountPath | quote }}
+  CODERAG_CACHE_DIR: {{ .Values.modelCache.dir | quote }}
+  {{- if .Values.config.openaiBaseUrl }}
+  OPENAI_BASE_URL: {{ .Values.config.openaiBaseUrl | quote }}
+  {{- end }}
+  {{- range $k, $v := .Values.config.extraEnv }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

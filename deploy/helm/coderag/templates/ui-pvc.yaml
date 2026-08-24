@@ -1,0 +1,16 @@
+{{- if and .Values.ui.enabled .Values.persistence.enabled (not .Values.ui.useServerIndex) (not .Values.ui.persistence.existingClaim) -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "coderag.fullname" . }}-ui-data
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ui
+  annotations:
+    helm.sh/resource-policy: keep
+    {{- with .Values.ui.persistence.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- include "coderag.pvcSpec" (dict "p" .Values.ui.persistence) | nindent 2 }}
+{{- end }}

@@ -1,0 +1,88 @@
+{{- if and .Values.server.enabled .Values.index.cronjob.enabled -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "coderag.fullname" . }}-reindex
+  labels:
+    {{- include "coderag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: reindex
+spec:
+  schedule: {{ .Values.index.cronjob.schedule | quote }}
+  concurrencyPolicy: {{ .Values.index.cronjob.concurrencyPolicy }}
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.index.cronjob.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            {{- include "coderag.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: reindex
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "coderag.serviceAccountName" . }}
+          automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+          {{- with .Values.image.pullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: reindex
+              image: {{ .Values.index.image | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: CODERAG_URL
+                  value: {{ include "coderag.serverUrl" . | quote }}
+                - name: FULL
+                  value: {{ .Values.index.cronjob.full | quote }}
+                # Present only when API auth is configured (optional secret ref); sent as
+                # a Bearer token so the POST /index call succeeds against an auth server.
+                - name: CODERAG_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "coderag.secretName" . }}
+                      key: CODERAG_API_KEY
+                      optional: true
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  AUTH=""
+                  if [ -n "${CODERAG_API_KEY:-}" ]; then
+                    AUTH="Authorization: Bearer ${CODERAG_API_KEY}"
+                  fi
+                  echo "Reindex (full=$FULL) via $CODERAG_URL ..."
+                  # -w writes the HTTP status on its own line; --fail-with-body keeps the
+                  # body on 4xx/5xx so we can act on the code instead of just exiting.
+                  code=$(curl -sS -o /dev/stderr -w '%{http_code}' \
+                    -X POST ${AUTH:+-H "$AUTH"} "$CODERAG_URL/index" \
+                    -H 'content-type: application/json' \
+                    -d "{\"full\": $FULL}")
+                  echo
+                  # 409 = an index build is already running (e.g. the per-upgrade init
+                  # Job, or an overlapping run). That is a benign no-op for a periodic
+                  # refresh, not a failure — don't fail the Job and trigger backoff retries.
+                  if [ "$code" = "409" ]; then
+                    echo "Reindex skipped: a build is already in progress (HTTP 409)."
+                    exit 0
+                  fi
+                  case "$code" in
+                    2*) echo "Reindex request complete (HTTP $code)." ;;
+                    *)  echo "Reindex failed (HTTP $code)." >&2; exit 1 ;;
+                  esac
+              resources:
+                {{- toYaml .Values.index.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}

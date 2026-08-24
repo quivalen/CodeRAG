@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Status · CodeRAG{% endblock %}
+{% block content %}
+<div class="page-head"><h2>Status</h2></div>
+{% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
+{% if status_items %}
+  <table class="status">
+    <tbody>
+      {% for key, value in status_items %}
+        <tr><th scope="row">{{ key }}</th><td><code>{{ value }}</code></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p class="error">Index unavailable — check the server logs.</p>
+{% endif %}
+
+<h3>Answers (LLM)</h3>
+{% if llm_ok %}
+  <p>Configured: <span class="ok">{{ llm_label }}</span></p>
+{% else %}
+  <p class="muted">Not configured — retrieved code still works without it. Set
+    <code>OPENAI_API_KEY</code> / <code>OPENAI_BASE_URL</code> or <code>ANTHROPIC_API_KEY</code>.</p>
+{% endif %}
+
+<h3>Reindex</h3>
+{% if demo %}
+<p class="muted">Disabled in demo mode.</p>
+{% else %}
+<form method="post" action="/reindex"><button type="submit" class="btn">↻ Reindex now</button></form>
+<p class="muted small">Embedding provider/model is configured via <code>CODERAG_*</code> env vars
+  or <code>.env</code>; a model change triggers a full rebuild on the next index.</p>
+{% endif %}
+{% endblock %}

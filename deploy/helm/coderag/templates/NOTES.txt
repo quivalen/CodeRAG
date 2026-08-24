@@ -1,0 +1,90 @@
+CodeRAG has been deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+{{- if .Values.server.enabled }}
+
+HTTP / REST API
+---------------
+Service: {{ include "coderag.serverServiceName" . }}:{{ .Values.server.service.port }}
+
+  # Port-forward and query the API:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "coderag.serverServiceName" . }} 8000:{{ .Values.server.service.port }}
+  curl "http://127.0.0.1:8000/status"
+  curl "http://127.0.0.1:8000/search?q=where%20is%20retry%20handled&k=5"
+
+{{- if and (not .Values.secrets.apiKey) (not .Values.secrets.existingSecret) }}
+
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │ SECURITY: the CodeRAG API is UNAUTHENTICATED. Anyone who can reach the    │
+  │ Service can read your indexed code and trigger reindexing. Set an API key  │
+  │ to require auth on every request:                                          │
+  │   --set secrets.apiKey=<strong-random-key>   (demo)                        │
+  │   --set secrets.existingSecret=<secret-with-CODERAG_API_KEY>  (preferred)  │
+  │ Enable networkPolicy.enabled=true, and never expose it without TLS + auth. │
+  └──────────────────────────────────────────────────────────────────────────┘
+{{- else }}
+
+  API authentication is ENABLED (CODERAG_API_KEY is set). Send it on every request:
+    curl -H "Authorization: Bearer $CODERAG_API_KEY" "http://127.0.0.1:8000/status"
+{{- end }}
+
+{{- if .Values.index.initJob.enabled }}
+
+The index is being built automatically by Job
+"{{ include "coderag.fullname" . }}-index-{{ .Release.Revision }}". Follow it with:
+
+  kubectl --namespace {{ .Release.Namespace }} logs -f job/{{ include "coderag.fullname" . }}-index-{{ .Release.Revision }}
+{{- else }}
+
+Build the index once the server is ready:
+
+  curl -X POST "http://127.0.0.1:8000/index" -H 'content-type: application/json' -d '{"full": true}'
+{{- end }}
+{{- end }}
+
+{{- if .Values.ui.enabled }}
+
+Web UI
+------------------
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "coderag.fullname" . }}-ui 8501:{{ .Values.ui.service.port }}
+  # then open http://127.0.0.1:8501  (use the in-app "Reindex" button to build its index)
+{{- end }}
+
+{{- if .Values.ingress.enabled }}
+
+Ingress
+-------
+{{- range .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}{{ .path }}  ->  {{ .service }}
+  {{- end }}
+{{- end }}
+{{- end }}
+
+{{- if not .Values.persistence.enabled }}
+
+WARNING: persistence is disabled — the index lives in an emptyDir and is REBUILT
+on every restart. Set persistence.enabled=true for anything beyond a quick demo.
+{{- end }}
+
+{{- if eq .Values.workspace.source "git" }}
+{{- if not .Values.workspace.git.repository }}
+
+ACTION REQUIRED: workspace.source=git but workspace.git.repository is empty.
+Set it to the repository you want to index, e.g.:
+
+  --set workspace.git.repository=https://github.com/Neverdecel/CodeRAG.git
+{{- end }}
+{{- else if eq .Values.workspace.source "emptyDir" }}
+
+NOTE: running standalone with an EMPTY workspace, so searches return nothing yet.
+Point CodeRAG at your code by upgrading with one of:
+
+  # clone a git repo into the pod:
+  helm upgrade {{ .Release.Name }} <chart> --reuse-values \
+    --set workspace.source=git \
+    --set workspace.git.repository=https://github.com/your-org/your-repo.git
+
+  # or mount a PVC you've populated with your code:
+  helm upgrade {{ .Release.Name }} <chart> --reuse-values \
+    --set workspace.source=existingClaim --set workspace.existingClaim=<your-pvc>
+{{- end }}

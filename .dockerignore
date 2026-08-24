@@ -1,0 +1,31 @@
+# Keep the build context small; the Dockerfile COPYs only what it needs anyway.
+.git
+.github
+.gitignore
+tests
+deploy
+DEVELOPMENT.md
+AGENTS.md
+example.env
+requirements.txt
+Dockerfile
+.dockerignore
+.pre-commit-config.yaml
+
+# Local caches / build artifacts / index data
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+.venv/
+venv/
+env/
+.env
+.coderag/
